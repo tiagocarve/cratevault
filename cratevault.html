@@ -764,7 +764,7 @@
     function createDefaultSavedState() {
       return {
         metaById: {},
-        galleries: {} // { [galleryName]: string[] releaseIds }
+        galleries: {}
       };
     }
 
@@ -829,7 +829,27 @@
       return m ? m[1] : "";
     }
 
+    function isYearOrCategoryFolder(name) {
+      const lower = String(name || "").trim().toLowerCase();
+      if (/^(19\d{2}|20\d{2})$/.test(lower)) return true;
+      if (
+        lower.includes("album") ||
+        lower.includes("track") ||
+        lower.includes("bootleg") ||
+        lower.includes("live") ||
+        lower.includes("reference") ||
+        lower === "dj" ||
+        lower.includes("dj_") ||
+        lower.includes("dj ") ||
+        lower.includes("music_collection")
+      ) {
+        return true;
+      }
+      return false;
+    }
+
     function parseBootlegOrRelease(folderName, relParts) {
+      // 1. Check "Artist - YYYY-MM-DD - Venue - Source"
       const bootlegMatch = folderName.match(/^(.+?)\s*-\s*(\d{4}-\d{2}-\d{2})\s*-\s*(.+?)(?:\s*-\s*(.+))?$/);
       if (bootlegMatch) {
         return {
@@ -839,8 +859,19 @@
         };
       }
 
+      // 2. Find nearest meaningful parent folder (skipping root, category, and year-only folders)
+      let artistFromPath = "";
+      for (let i = relParts.length - 2; i >= 1; i--) {
+        const candidate = relParts[i];
+        if (!isYearOrCategoryFolder(candidate)) {
+          artistFromPath = candidate;
+          break;
+        }
+      }
+
+      // 3. Check "Artist - Album" ONLY if there isn't already a dedicated Artist parent folder
       const dashMatch = folderName.match(/^(.+?)\s*-\s*(.+)$/);
-      if (dashMatch) {
+      if (dashMatch && !artistFromPath) {
         const yr = extractYear(dashMatch[2]) || extractYear(folderName);
         return {
           artist: dashMatch[1].trim(),
@@ -849,11 +880,12 @@
         };
       }
 
-      const parentFolder = relParts.length >= 2 ? relParts[relParts.length - 2] : "";
+      // 4. Default: use the Artist folder from path (or fallback to folderName)
+      const yearFromPath = relParts.slice(1, -1).map(extractYear).find(Boolean) || "";
       return {
-        artist: parentFolder || folderName,
+        artist: artistFromPath || folderName,
         title: folderName,
-        year: extractYear(folderName) || extractYear(parentFolder)
+        year: extractYear(folderName) || yearFromPath
       };
     }
 
