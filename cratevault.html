@@ -258,6 +258,7 @@
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
       gap: 14px;
+      align-items: start;
     }
 
     .card {
@@ -276,34 +277,38 @@
       border-color: var(--accent);
     }
 
-    .cover {
+    .cover-wrap {
+      position: relative;
       width: 100%;
       aspect-ratio: 1 / 1;
+      overflow: hidden;
       background: linear-gradient(135deg, #1f2430, #12151c);
+    }
+
+    .cover-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .cover-overlay {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      height: 100%;
+      padding: 12px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 12px;
-      background-size: cover;
-      background-position: center;
-      position: relative;
-    }
-
-    .cover.has-art::before {
-      content: "";
-      position: absolute;
-      inset: 0;
       background: linear-gradient(
         to bottom,
         rgba(15, 17, 21, 0.55) 0%,
-        rgba(15, 17, 21, 0.15) 45%,
-        rgba(15, 17, 21, 0.9) 100%
+        rgba(15, 17, 21, 0.12) 45%,
+        rgba(15, 17, 21, 0.88) 100%
       );
-    }
-
-    .cover > * {
-      position: relative;
-      z-index: 1;
     }
 
     .cover-top {
@@ -465,19 +470,25 @@
     .drawer-cover {
       width: 112px;
       height: 112px;
-      aspect-ratio: 1 / 1;
-      flex-shrink: 0;
+      flex: 0 0 112px;
       border-radius: 8px;
       border: 1px solid var(--border);
       background: linear-gradient(135deg, #1f2430, #12151c);
-      background-size: cover;
-      background-position: center;
-      display: grid;
-      place-items: center;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       font-size: 11px;
       color: var(--muted);
       text-align: center;
       padding: 6px;
+    }
+
+    .drawer-cover img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
     }
 
     .path-box {
@@ -1070,8 +1081,9 @@
           const card = document.createElement("div");
           card.className = "card";
 
-          const coverStyle = rel.coverUrl ? `style="background-image:url('${rel.coverUrl}')"` : "";
-          const coverClass = rel.coverUrl ? "cover has-art" : "cover";
+          const coverMediaHtml = rel.coverUrl
+            ? `<img class="cover-img" src="${escapeHtml(rel.coverUrl)}" alt="" />`
+            : "";
 
           const tagsHtml = (meta.tags || [])
             .slice(0, 3)
@@ -1079,12 +1091,15 @@
             .join("");
 
           card.innerHTML = `
-            <div class="${coverClass}" ${coverStyle}>
-              <div class="cover-top">
-                <span>${escapeHtml(rel.year || "—")}</span>
-                <span>${escapeHtml(rel.primaryFormat)}</span>
+            <div class="cover-wrap">
+              ${coverMediaHtml}
+              <div class="cover-overlay">
+                <div class="cover-top">
+                  <span>${escapeHtml(rel.year || "—")}</span>
+                  <span>${escapeHtml(rel.primaryFormat)}</span>
+                </div>
+                <div class="cover-title">${escapeHtml(rel.title)}</div>
               </div>
-              <div class="cover-title">${escapeHtml(rel.title)}</div>
             </div>
             <div class="card-body">
               <div class="artist-row">
@@ -1168,11 +1183,9 @@
 
       const drawerCover = document.getElementById("drawerCover");
       if (rel.coverUrl) {
-        drawerCover.style.backgroundImage = `url('${rel.coverUrl}')`;
-        drawerCover.textContent = "";
+        drawerCover.innerHTML = `<img src="${escapeHtml(rel.coverUrl)}" alt="" />`;
       } else {
-        drawerCover.style.backgroundImage = "";
-        drawerCover.textContent = "No Cover Art";
+        drawerCover.innerHTML = "No Cover Art";
       }
 
       document.getElementById("ratingSelect").value = meta.rating || "";
