@@ -120,7 +120,7 @@
 
     .layout {
       display: grid;
-      grid-template-columns: 285px 1fr;
+      grid-template-columns: 295px 1fr;
       flex: 1;
       min-height: 0;
     }
@@ -166,7 +166,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
       margin-bottom: 8px;
     }
 
@@ -175,6 +175,12 @@
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--muted);
+    }
+
+    .head-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
     }
 
     .mini-select {
@@ -195,8 +201,15 @@
       gap: 4px;
     }
 
+    .nav-item-wrap {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
     .nav-item {
-      width: 100%;
+      flex: 1;
+      min-width: 0;
       justify-content: space-between;
       text-align: left;
       background: transparent;
@@ -212,10 +225,24 @@
       font-weight: 600;
     }
 
+    .icon-btn {
+      padding: 5px 6px;
+      font-size: 11px;
+      line-height: 1;
+      border-radius: 6px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .icon-btn:hover {
+      color: var(--text);
+    }
+
     .count {
       font-size: 11px;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
+      margin-left: 6px;
     }
 
     main {
@@ -385,6 +412,12 @@
       background: var(--panel-2);
       border: 1px solid var(--border);
       color: #cbd5e1;
+      cursor: pointer;
+    }
+
+    .tag:hover {
+      border-color: var(--accent);
+      color: #ffedd5;
     }
 
     .card-foot {
@@ -614,7 +647,7 @@
       <input type="file" id="importJsonInput" accept="application/json,.json" hidden />
       <button id="exportJsonBtn">Export JSON</button>
       <button id="exportCsvBtn">Export CSV</button>
-      <button id="clearMetaBtn" title="Clear saved ratings/tags/notes/galleries">Reset Saved</button>
+      <button id="clearMetaBtn" title="Clear saved ratings/tags/notes/galleries/categories">Reset Saved</button>
     </div>
   </header>
 
@@ -644,7 +677,10 @@
       </div>
 
       <div>
-        <div class="nav-section-title">Archive Categories</div>
+        <div class="nav-section-head">
+          <span class="nav-section-title">Archive Categories</span>
+          <button type="button" class="mini-btn" id="addCategoryBtn">+ Add</button>
+        </div>
         <div class="nav-list" id="categoryList"></div>
       </div>
 
@@ -653,6 +689,7 @@
           <span class="nav-section-title" id="groupSectionTitle">Organize By</span>
           <select id="groupBySelect" class="mini-select" aria-label="Organize sidebar list by">
             <option value="artist">Artist / Folder</option>
+            <option value="label">Label</option>
             <option value="year">Year</option>
             <option value="category">Category</option>
             <option value="format">Format</option>
@@ -669,9 +706,12 @@
           type="search"
           class="search-box"
           id="searchInput"
-          placeholder="Search release, folder, artist, year, date/venue, tags, or notes..."
+          placeholder="Search release, folder, artist, label, year, date/venue, tags, or notes..."
         />
-        <select id="formatFilter">
+        <select id="tagFilter" aria-label="Filter by tag">
+          <option value="">All Tags</option>
+        </select>
+        <select id="formatFilter" aria-label="Filter by format">
           <option value="">All Formats</option>
           <option value="FLAC">FLAC</option>
           <option value="WAV">WAV</option>
@@ -680,7 +720,7 @@
           <option value="M4A">M4A</option>
           <option value="OGG">OGG</option>
         </select>
-        <select id="sortSelect">
+        <select id="sortSelect" aria-label="Sort releases">
           <option value="title-asc">Title (A → Z)</option>
           <option value="artist-asc">Artist / Folder (A → Z)</option>
           <option value="year-desc">Year (Newest First)</option>
@@ -715,6 +755,11 @@
       </div>
 
       <div class="field">
+        <label for="categorySelect">Category</label>
+        <select id="categorySelect"></select>
+      </div>
+
+      <div class="field">
         <label for="ratingSelect">Rating</label>
         <select id="ratingSelect">
           <option value="">Unrated</option>
@@ -737,12 +782,12 @@
       </div>
 
       <div class="field">
-        <label for="tagsInput">Tags (comma-separated, e.g. SBD, Ambient, Pressing 1998)</label>
+        <label for="tagsInput">Tags (comma-separated — use e.g. "Label: Warp" to group by label)</label>
         <input type="text" id="tagsInput" placeholder="Add tags..." />
       </div>
 
       <div class="field">
-        <label for="notesInput">Notes (pressing, source, venue, archive status)</label>
+        <label for="notesInput">Notes (pressing, source, label, venue, archive status)</label>
         <textarea id="notesInput" rows="3" placeholder="Add notes..."></textarea>
       </div>
 
@@ -757,14 +802,22 @@
   </div>
 
   <script>
-    const STORAGE_KEY = "cratevault_user_meta_v2";
+    const STORAGE_KEY = "cratevault_user_meta_v3";
+    const DEFAULT_CATEGORIES = [
+      "Albums & Tracks",
+      "Bootlegs & Live",
+      "DJ / Reference Audio",
+      "Uncategorized"
+    ];
     const AUDIO_EXTS = new Set(["mp3", "flac", "wav", "aiff", "aif", "m4a", "ogg", "opus", "wma"]);
     const COVER_NAMES = new Set(["cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.jpeg", "folder.png"]);
 
     function createDefaultSavedState() {
       return {
         metaById: {},
-        galleries: {}
+        galleries: {},
+        customCategories: [],
+        categoryOverrides: {} // { [releaseId]: categoryName }
       };
     }
 
@@ -774,7 +827,9 @@
         if (!parsed || typeof parsed !== "object") return createDefaultSavedState();
         return {
           metaById: parsed.metaById && typeof parsed.metaById === "object" ? parsed.metaById : {},
-          galleries: parsed.galleries && typeof parsed.galleries === "object" ? parsed.galleries : {}
+          galleries: parsed.galleries && typeof parsed.galleries === "object" ? parsed.galleries : {},
+          customCategories: Array.isArray(parsed.customCategories) ? parsed.customCategories : [],
+          categoryOverrides: parsed.categoryOverrides && typeof parsed.categoryOverrides === "object" ? parsed.categoryOverrides : {}
         };
       } catch {
         return createDefaultSavedState();
@@ -786,6 +841,7 @@
       releases: [],
       selectedCategory: "ALL",
       selectedGallery: "",
+      selectedTag: "",
       groupBy: "artist",
       selectedGroup: "",
       search: "",
@@ -799,6 +855,18 @@
 
     function persistSavedState() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state.saved));
+    }
+
+    function getAllCategories() {
+      const merged = [...DEFAULT_CATEGORIES, ...(state.saved.customCategories || [])];
+      return Array.from(new Set(merged.filter(Boolean)));
+    }
+
+    function getReleaseCategory(rel) {
+      if (state.saved.categoryOverrides && state.saved.categoryOverrides[rel.id]) {
+        return state.saved.categoryOverrides[rel.id];
+      }
+      return rel.detectedCategory || "Uncategorized";
     }
 
     function formatBytes(bytes) {
@@ -849,7 +917,6 @@
     }
 
     function parseBootlegOrRelease(folderName, relParts) {
-      // 1. Check "Artist - YYYY-MM-DD - Venue - Source"
       const bootlegMatch = folderName.match(/^(.+?)\s*-\s*(\d{4}-\d{2}-\d{2})\s*-\s*(.+?)(?:\s*-\s*(.+))?$/);
       if (bootlegMatch) {
         return {
@@ -859,7 +926,6 @@
         };
       }
 
-      // 2. Find nearest meaningful parent folder (skipping root, category, and year-only folders)
       let artistFromPath = "";
       for (let i = relParts.length - 2; i >= 1; i--) {
         const candidate = relParts[i];
@@ -869,7 +935,6 @@
         }
       }
 
-      // 3. Check "Artist - Album" ONLY if there isn't already a dedicated Artist parent folder
       const dashMatch = folderName.match(/^(.+?)\s*-\s*(.+)$/);
       if (dashMatch && !artistFromPath) {
         const yr = extractYear(dashMatch[2]) || extractYear(folderName);
@@ -880,7 +945,6 @@
         };
       }
 
-      // 4. Default: use the Artist folder from path (or fallback to folderName)
       const yearFromPath = relParts.slice(1, -1).map(extractYear).find(Boolean) || "";
       return {
         artist: artistFromPath || folderName,
@@ -913,7 +977,7 @@
             path: groupKey,
             dirParts,
             folderName,
-            category: classifyCategory(dirParts),
+            detectedCategory: classifyCategory(dirParts),
             artist: parsed.artist,
             title: parsed.title,
             year: parsed.year,
@@ -955,6 +1019,7 @@
       state.releases = releases;
       state.selectedCategory = "ALL";
       state.selectedGallery = "";
+      state.selectedTag = "";
       state.selectedGroup = "";
       renderAll();
     }
@@ -1002,6 +1067,17 @@
       return state.saved.metaById[releaseId] || { rating: "", tags: [], notes: "" };
     }
 
+    function extractLabel(rel) {
+      const meta = getMeta(rel.id);
+      for (const tag of (meta.tags || [])) {
+        const m = String(tag).match(/^label\s*[:=]\s*(.+)$/i);
+        if (m && m[1].trim()) return m[1].trim();
+      }
+      const noteMatch = String(meta.notes || "").match(/(?:^|\n)\s*label\s*[:=]\s*(.+)$/im);
+      if (noteMatch && noteMatch[1].trim()) return noteMatch[1].trim();
+      return "No Label";
+    }
+
     function getRatingBucket(ratingStr) {
       const r = parseFloat(ratingStr || "");
       if (!Number.isFinite(r) || r <= 0) return "Unrated";
@@ -1013,10 +1089,12 @@
 
     function getGroupValue(rel, groupBy) {
       switch (groupBy) {
+        case "label":
+          return extractLabel(rel);
         case "year":
           return rel.year || "Unknown Year";
         case "category":
-          return rel.category || "Uncategorized";
+          return getReleaseCategory(rel);
         case "format":
           return rel.primaryFormat || "AUDIO";
         case "rating":
@@ -1027,6 +1105,34 @@
       }
     }
 
+    function populateTagFilter() {
+      const select = document.getElementById("tagFilter");
+      const allTags = new Set();
+
+      for (const rel of state.releases) {
+        const meta = getMeta(rel.id);
+        for (const t of (meta.tags || [])) {
+          if (t) allTags.add(t);
+        }
+      }
+      for (const meta of Object.values(state.saved.metaById || {})) {
+        for (const t of (meta.tags || [])) {
+          if (t) allTags.add(t);
+        }
+      }
+
+      const sorted = Array.from(allTags).sort((a, b) => a.localeCompare(b));
+      const current = state.selectedTag;
+      select.innerHTML = `<option value="">All Tags</option>` +
+        sorted.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
+      if (current && sorted.includes(current)) {
+        select.value = current;
+      } else {
+        state.selectedTag = "";
+        select.value = "";
+      }
+    }
+
     function getFilteredReleases() {
       const q = state.search.trim().toLowerCase();
       const gallerySet = state.selectedGallery
@@ -1034,10 +1140,17 @@
         : null;
 
       const list = state.releases.filter((rel) => {
+        const cat = getReleaseCategory(rel);
+        const meta = getMeta(rel.id);
+        const label = extractLabel(rel);
+
         if (gallerySet && !gallerySet.has(rel.id)) {
           return false;
         }
-        if (state.selectedCategory !== "ALL" && rel.category !== state.selectedCategory) {
+        if (state.selectedCategory !== "ALL" && cat !== state.selectedCategory) {
+          return false;
+        }
+        if (state.selectedTag && !(meta.tags || []).includes(state.selectedTag)) {
           return false;
         }
         if (state.selectedGroup && getGroupValue(rel, state.groupBy) !== state.selectedGroup) {
@@ -1047,14 +1160,14 @@
           return false;
         }
         if (q) {
-          const meta = getMeta(rel.id);
           const hay = [
             rel.title,
             rel.artist,
             rel.folderName,
             rel.year,
             rel.path,
-            rel.category,
+            cat,
+            label,
             meta.notes || "",
             ...(meta.tags || [])
           ].join(" ").toLowerCase();
@@ -1125,48 +1238,164 @@
       }
     }
 
-    function renderSidebar() {
-      renderGalleries();
+    function addCustomCategory() {
+      const name = prompt("New category name:");
+      if (!name) return;
+      const clean = name.trim();
+      if (!clean) return;
+      if (getAllCategories().includes(clean)) {
+        alert("That category already exists.");
+        return;
+      }
+      state.saved.customCategories.push(clean);
+      persistSavedState();
+      renderSidebar();
+    }
 
-      const catCounts = {
-        ALL: state.releases.length,
-        "Albums & Tracks": 0,
-        "Bootlegs & Live": 0,
-        "DJ / Reference Audio": 0,
-        Uncategorized: 0
-      };
-
-      const groupCounts = new Map();
-
-      for (const rel of state.releases) {
-        catCounts[rel.category] = (catCounts[rel.category] || 0) + 1;
-        const gVal = getGroupValue(rel, state.groupBy);
-        groupCounts.set(gVal, (groupCounts.get(gVal) || 0) + 1);
+    function renameCategory(oldName) {
+      const next = prompt(`Rename category "${oldName}" to:`, oldName);
+      if (!next) return;
+      const clean = next.trim();
+      if (!clean || clean === oldName) return;
+      if (getAllCategories().includes(clean)) {
+        alert("A category with that name already exists.");
+        return;
       }
 
+      if (DEFAULT_CATEGORIES.includes(oldName)) {
+        if (!state.saved.customCategories.includes(clean)) {
+          state.saved.customCategories.push(clean);
+        }
+      } else {
+        state.saved.customCategories = state.saved.customCategories.map((c) => (c === oldName ? clean : c));
+      }
+
+      for (const rel of state.releases) {
+        if (getReleaseCategory(rel) === oldName) {
+          state.saved.categoryOverrides[rel.id] = clean;
+        }
+      }
+      for (const [relId, catVal] of Object.entries(state.saved.categoryOverrides || {})) {
+        if (catVal === oldName) {
+          state.saved.categoryOverrides[relId] = clean;
+        }
+      }
+
+      if (state.selectedCategory === oldName) {
+        state.selectedCategory = clean;
+      }
+      if (state.groupBy === "category" && state.selectedGroup === oldName) {
+        state.selectedGroup = clean;
+      }
+
+      persistSavedState();
+      renderMainAndSidebar();
+    }
+
+    function deleteCustomCategory(catName) {
+      if (!confirm(`Delete custom category "${catName}"? Matching releases will move to Uncategorized.`)) return;
+      state.saved.customCategories = state.saved.customCategories.filter((c) => c !== catName);
+      for (const [relId, catVal] of Object.entries(state.saved.categoryOverrides || {})) {
+        if (catVal === catName) {
+          state.saved.categoryOverrides[relId] = "Uncategorized";
+        }
+      }
+      for (const rel of state.releases) {
+        if (rel.detectedCategory === catName && !state.saved.categoryOverrides[rel.id]) {
+          state.saved.categoryOverrides[rel.id] = "Uncategorized";
+        }
+      }
+      if (state.selectedCategory === catName) {
+        state.selectedCategory = "ALL";
+      }
+      if (state.groupBy === "category" && state.selectedGroup === catName) {
+        state.selectedGroup = "";
+      }
+      persistSavedState();
+      renderMainAndSidebar();
+    }
+
+    function renderCategories() {
       const catList = document.getElementById("categoryList");
       catList.innerHTML = "";
 
-      const categories = [
-        { key: "ALL", label: "All Scanned Releases" },
-        { key: "Albums & Tracks", label: "Albums & Tracks" },
-        { key: "Bootlegs & Live", label: "Bootlegs & Live" },
-        { key: "DJ / Reference Audio", label: "DJ / Reference Audio" },
-        { key: "Uncategorized", label: "Uncategorized" }
-      ];
+      const allCats = getAllCategories();
+      const counts = { ALL: state.releases.length };
+      for (const c of allCats) counts[c] = 0;
 
-      for (const cat of categories) {
+      for (const rel of state.releases) {
+        const c = getReleaseCategory(rel);
+        counts[c] = (counts[c] || 0) + 1;
+      }
+
+      const allWrap = document.createElement("div");
+      allWrap.className = "nav-item-wrap";
+      const allBtn = document.createElement("button");
+      allBtn.type = "button";
+      allBtn.className = `nav-item ${state.selectedCategory === "ALL" && !state.selectedGroup && !state.selectedGallery ? "active" : ""}`;
+      allBtn.innerHTML = `<span>All Scanned Releases</span><span class="count">${counts.ALL || 0}</span>`;
+      allBtn.addEventListener("click", () => {
+        state.selectedCategory = "ALL";
+        state.selectedGroup = "";
+        state.selectedGallery = "";
+        renderMainAndSidebar();
+      });
+      allWrap.appendChild(allBtn);
+      catList.appendChild(allWrap);
+
+      for (const cat of allCats) {
+        const wrap = document.createElement("div");
+        wrap.className = "nav-item-wrap";
+
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = `nav-item ${state.selectedCategory === cat.key && !state.selectedGroup && !state.selectedGallery ? "active" : ""}`;
-        btn.innerHTML = `<span>${escapeHtml(cat.label)}</span><span class="count">${catCounts[cat.key] || 0}</span>`;
+        btn.className = `nav-item ${state.selectedCategory === cat && !state.selectedGroup && !state.selectedGallery ? "active" : ""}`;
+        btn.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(cat)}</span><span class="count">${counts[cat] || 0}</span>`;
         btn.addEventListener("click", () => {
-          state.selectedCategory = cat.key;
+          state.selectedCategory = cat;
           state.selectedGroup = "";
           state.selectedGallery = "";
           renderMainAndSidebar();
         });
-        catList.appendChild(btn);
+
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "icon-btn";
+        editBtn.title = `Rename "${cat}"`;
+        editBtn.textContent = "✎";
+        editBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          renameCategory(cat);
+        });
+
+        wrap.appendChild(btn);
+        wrap.appendChild(editBtn);
+
+        if (!DEFAULT_CATEGORIES.includes(cat)) {
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "icon-btn";
+          delBtn.title = `Delete "${cat}"`;
+          delBtn.textContent = "×";
+          delBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            deleteCustomCategory(cat);
+          });
+          wrap.appendChild(delBtn);
+        }
+
+        catList.appendChild(wrap);
+      }
+    }
+
+    function renderSidebar() {
+      renderGalleries();
+      renderCategories();
+
+      const groupCounts = new Map();
+      for (const rel of state.releases) {
+        const gVal = getGroupValue(rel, state.groupBy);
+        groupCounts.set(gVal, (groupCounts.get(gVal) || 0) + 1);
       }
 
       const groupList = document.getElementById("groupList");
@@ -1208,9 +1437,11 @@
         state.selectedCategory = "ALL";
         state.selectedGroup = "";
         state.selectedGallery = "";
+        state.selectedTag = "";
         state.search = "";
         state.format = "";
         document.getElementById("searchInput").value = "";
+        document.getElementById("tagFilter").value = "";
         document.getElementById("formatFilter").value = "";
         renderMainAndSidebar();
       });
@@ -1225,6 +1456,18 @@
           renderMainAndSidebar();
         });
         bar.appendChild(galBtn);
+      }
+
+      if (state.selectedTag) {
+        const tagBtn = document.createElement("button");
+        tagBtn.type = "button";
+        tagBtn.textContent = `Tag: ${state.selectedTag} ×`;
+        tagBtn.addEventListener("click", () => {
+          state.selectedTag = "";
+          document.getElementById("tagFilter").value = "";
+          renderMainAndSidebar();
+        });
+        bar.appendChild(tagBtn);
       }
 
       if (state.selectedCategory !== "ALL") {
@@ -1269,7 +1512,7 @@
         container.innerHTML = `
           <div class="empty">
             <h2>No matching releases</h2>
-            <p>Try clearing your search, format filter, gallery selection, or folder group.</p>
+            <p>Try clearing your search, tag filter, format filter, gallery selection, or folder group.</p>
           </div>
         `;
         return;
@@ -1290,7 +1533,7 @@
 
           const tagsHtml = (meta.tags || [])
             .slice(0, 3)
-            .map((t) => `<span class="tag">${escapeHtml(t)}</span>`)
+            .map((t) => `<span class="tag" data-tag="${escapeHtml(t)}">${escapeHtml(t)}</span>`)
             .join("");
 
           card.innerHTML = `
@@ -1317,6 +1560,16 @@
             </div>
           `;
 
+          card.querySelectorAll(".tag").forEach((tagEl) => {
+            tagEl.addEventListener("click", (e) => {
+              e.stopPropagation();
+              const clickedTag = tagEl.getAttribute("data-tag") || "";
+              state.selectedTag = state.selectedTag === clickedTag ? "" : clickedTag;
+              document.getElementById("tagFilter").value = state.selectedTag;
+              renderMainAndSidebar();
+            });
+          });
+
           card.addEventListener("click", () => openDrawer(rel.id));
           grid.appendChild(card);
         }
@@ -1330,6 +1583,7 @@
             <tr>
               <th>Release</th>
               <th>Artist / Folder</th>
+              <th>Label</th>
               <th>Year</th>
               <th>Category</th>
               <th>Format</th>
@@ -1349,8 +1603,9 @@
           tr.innerHTML = `
             <td><strong>${escapeHtml(rel.title)}</strong></td>
             <td>${escapeHtml(rel.artist)}</td>
+            <td>${escapeHtml(extractLabel(rel))}</td>
             <td>${escapeHtml(rel.year || "—")}</td>
-            <td>${escapeHtml(rel.category)}</td>
+            <td>${escapeHtml(getReleaseCategory(rel))}</td>
             <td>${escapeHtml(Array.from(rel.formats).join(", "))}</td>
             <td>${rel.tracks.length}</td>
             <td>${formatBytes(rel.totalBytes)}</td>
@@ -1366,6 +1621,7 @@
     }
 
     function renderMainAndSidebar() {
+      populateTagFilter();
       renderSidebar();
       renderContent();
     }
@@ -1395,15 +1651,23 @@
       }
     }
 
+    function populateDrawerCategories(currentCat) {
+      const sel = document.getElementById("categorySelect");
+      const cats = getAllCategories();
+      sel.innerHTML = cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+      sel.value = cats.includes(currentCat) ? currentCat : "Uncategorized";
+    }
+
     function openDrawer(releaseId) {
       const rel = state.releases.find((r) => r.id === releaseId);
       if (!rel) return;
 
       state.activeReleaseId = releaseId;
       const meta = getMeta(releaseId);
+      const currentCat = getReleaseCategory(rel);
 
       document.getElementById("drawerTitle").textContent = rel.title;
-      document.getElementById("drawerSub").textContent = `${rel.artist} · ${rel.category}${rel.year ? ` · ${rel.year}` : ""}`;
+      document.getElementById("drawerSub").textContent = `${rel.artist} · ${currentCat}${rel.year ? ` · ${rel.year}` : ""}`;
       document.getElementById("drawerPath").textContent = rel.path;
 
       const drawerCover = document.getElementById("drawerCover");
@@ -1413,6 +1677,7 @@
         drawerCover.innerHTML = rel.importedOnly ? "JSON Snapshot (Pick folder for cover)" : "No Cover Art";
       }
 
+      populateDrawerCategories(currentCat);
       document.getElementById("ratingSelect").value = meta.rating || "";
       document.getElementById("tagsInput").value = (meta.tags || []).join(", ");
       document.getElementById("notesInput").value = meta.notes || "";
@@ -1469,6 +1734,7 @@
       const id = state.activeReleaseId;
       if (!id) return;
 
+      const selectedCat = document.getElementById("categorySelect").value;
       const rating = document.getElementById("ratingSelect").value;
       const tags = document.getElementById("tagsInput").value
         .split(",")
@@ -1476,6 +1742,7 @@
         .filter(Boolean);
       const notes = document.getElementById("notesInput").value.trim();
 
+      state.saved.categoryOverrides[id] = selectedCat;
       state.saved.metaById[id] = { rating, tags, notes };
 
       const boxes = document.querySelectorAll("#drawerGalleryChecks input[type='checkbox']");
@@ -1510,12 +1777,15 @@
         exportedAt: new Date().toISOString(),
         rootName: state.rootName || "",
         galleries: state.saved.galleries,
+        customCategories: state.saved.customCategories,
+        categoryOverrides: state.saved.categoryOverrides,
         releases: state.releases.map((r) => ({
           id: r.id,
           title: r.title,
           artist: r.artist,
+          label: extractLabel(r),
           year: r.year || "",
-          category: r.category,
+          category: getReleaseCategory(r),
           path: r.path,
           formats: Array.from(r.formats),
           primaryFormat: r.primaryFormat,
@@ -1538,6 +1808,15 @@
           if (data.galleries && typeof data.galleries === "object") {
             state.saved.galleries = { ...state.saved.galleries, ...data.galleries };
           }
+          if (Array.isArray(data.customCategories)) {
+            state.saved.customCategories = Array.from(new Set([
+              ...(state.saved.customCategories || []),
+              ...data.customCategories.filter(Boolean)
+            ]));
+          }
+          if (data.categoryOverrides && typeof data.categoryOverrides === "object") {
+            state.saved.categoryOverrides = { ...state.saved.categoryOverrides, ...data.categoryOverrides };
+          }
 
           const importedReleases = Array.isArray(data.releases) ? data.releases : [];
           for (const item of importedReleases) {
@@ -1549,6 +1828,9 @@
                 notes: item.metadata.notes || ""
               };
             }
+            if (item.category && !state.saved.categoryOverrides[item.id]) {
+              state.saved.categoryOverrides[item.id] = item.category;
+            }
           }
 
           if (!state.releases.length && importedReleases.length) {
@@ -1558,7 +1840,7 @@
               path: item.path || item.id,
               dirParts: (item.path || item.id).split("/"),
               folderName: item.title || item.id,
-              category: item.category || "Uncategorized",
+              detectedCategory: item.category || "Uncategorized",
               artist: item.artist || "Unknown",
               title: item.title || item.id,
               year: item.year || "",
@@ -1583,14 +1865,15 @@
     }
 
     function exportCsv() {
-      const headers = ["Title", "Artist", "Year", "Category", "Path", "Formats", "Tracks", "SizeBytes", "Rating", "Tags", "Notes"];
+      const headers = ["Title", "Artist", "Label", "Year", "Category", "Path", "Formats", "Tracks", "SizeBytes", "Rating", "Tags", "Notes"];
       const rows = state.releases.map((r) => {
         const m = getMeta(r.id);
         return [
           r.title,
           r.artist,
+          extractLabel(r),
           r.year || "",
-          r.category,
+          getReleaseCategory(r),
           r.path,
           Array.from(r.formats).join("|"),
           r.tracks.length,
@@ -1620,6 +1903,7 @@
     });
     document.getElementById("importJsonInput").addEventListener("change", importJsonFile);
     document.getElementById("newGalleryBtn").addEventListener("click", createVirtualGallery);
+    document.getElementById("addCategoryBtn").addEventListener("click", addCustomCategory);
     document.getElementById("groupBySelect").addEventListener("change", (e) => {
       state.groupBy = e.target.value;
       state.selectedGroup = "";
@@ -1627,6 +1911,10 @@
     });
     document.getElementById("searchInput").addEventListener("input", (e) => {
       state.search = e.target.value;
+      renderContent();
+    });
+    document.getElementById("tagFilter").addEventListener("change", (e) => {
+      state.selectedTag = e.target.value;
       renderContent();
     });
     document.getElementById("formatFilter").addEventListener("change", (e) => {
@@ -1657,9 +1945,12 @@
     document.getElementById("exportJsonBtn").addEventListener("click", exportJson);
     document.getElementById("exportCsvBtn").addEventListener("click", exportCsv);
     document.getElementById("clearMetaBtn").addEventListener("click", () => {
+      if (!confirm("Reset all saved ratings, tags, notes, virtual galleries, and custom categories?")) return;
       state.saved = createDefaultSavedState();
       state.selectedGallery = "";
+      state.selectedTag = "";
       state.selectedGroup = "";
+      state.selectedCategory = "ALL";
       persistSavedState();
       renderAll();
     });
