@@ -1,0 +1,1843 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CrateVault — Local Music Archive & Collection Navigator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            vault: {
+              bg: '#141518',
+              surface: '#1C1E22',
+              elevated: '#24272D',
+              border: '#2E323A',
+              text: '#F3F1EC',
+              muted: '#9A9891',
+              amber: '#E07A3F',
+              amberHover: '#EC8A50',
+              gold: '#E6B450',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #141518;
+      color: #F3F1EC;
+      font-family: 'Inter', system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #141518;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2E323A;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #424752;
+    }
+    /* Vinyl groove subtle texture for generated covers */
+    .vinyl-label-pattern {
+      background-image: radial-gradient(circle at 50% 50%, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.06) 14%, transparent 15%, transparent 32%, rgba(255,255,255,0.03) 33%, transparent 34%, transparent 55%, rgba(255,255,255,0.03) 56%, transparent 57%);
+    }
+    /* Custom audio range input */
+    input[type="range"] {
+      -webkit-appearance: none;
+      background: transparent;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 4px;
+      background: #2E323A;
+      border-radius: 9999px;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 12px;
+      width: 12px;
+      border-radius: 50%;
+      background: #E07A3F;
+      margin-top: -4px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="bg-vault-bg text-vault-text min-h-screen flex flex-col selection:bg-vault-amber selection:text-white">
+
+  <!-- Hidden Directory Input Fallback (for browsers/iframes blocking showDirectoryPicker) -->
+  <input type="file" id="fallbackDirInput" webkitdirectory directory multiple class="hidden" />
+
+  <!-- Top Header Bar -->
+  <header class="sticky top-0 z-30 bg-vault-bg/95 backdrop-blur-md border-b border-vault-border px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <!-- Mobile Sidebar Toggle -->
+      <button id="mobileMenuBtn" class="lg:hidden p-2 rounded-lg bg-vault-surface border border-vault-border text-vault-muted hover:text-vault-text" aria-label="Toggle Menu">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+
+      <!-- Brand Identity -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-vault-amber to-amber-700 flex items-center justify-center shadow-lg shadow-vault-amber/20">
+          <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9"/>
+            <circle cx="12" cy="12" r="2.5"/>
+            <path d="M12 3v2M12 19v2"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-bold text-base sm:text-lg tracking-tight leading-none">CrateVault</h1>
+            <span id="sourceBadge" class="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-vault-surface border border-vault-border text-vault-muted">Demo Archive</span>
+          </div>
+          <p class="text-xs text-vault-muted hidden sm:block mt-0.5">Local Folder Scanner &amp; Discogs / RYM Catalog</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Primary Actions -->
+    <div class="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+      <button id="scanFolderBtn" class="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-vault-amber hover:bg-vault-amberHover text-white font-medium text-xs sm:text-sm transition shadow-md shadow-vault-amber/20 cursor-pointer">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+        <span>Select Music Folder</span>
+      </button>
+
+      <button id="loadDemoBtn" class="px-3 py-2 rounded-xl bg-vault-surface hover:bg-vault-elevated border border-vault-border text-vault-text text-xs sm:text-sm font-medium transition cursor-pointer" title="Load sample archive structure">
+        Demo Archive
+      </button>
+
+      <!-- Export Dropdown -->
+      <div class="relative" id="exportDropdownWrapper">
+        <button id="exportBtn" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-vault-surface hover:bg-vault-elevated border border-vault-border text-vault-muted hover:text-vault-text text-xs sm:text-sm font-medium transition cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          <span class="hidden md:inline">Export</span>
+        </button>
+        <div id="exportMenu" class="hidden absolute right-0 mt-2 w-48 rounded-xl bg-vault-elevated border border-vault-border shadow-2xl py-1.5 z-50">
+          <button id="exportCsvBtn" class="w-full text-left px-4 py-2 text-xs hover:bg-vault-surface flex items-center justify-between">
+            <span>Export Manifest (.CSV)</span>
+            <span class="font-mono text-[10px] text-vault-muted">Excel</span>
+          </button>
+          <button id="exportJsonBtn" class="w-full text-left px-4 py-2 text-xs hover:bg-vault-surface flex items-center justify-between">
+            <span>Export Backup (.JSON)</span>
+            <span class="font-mono text-[10px] text-vault-muted">Full</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace Layout -->
+  <div class="flex-1 flex relative">
+
+    <!-- Mobile Backdrop -->
+    <div id="sidebarBackdrop" class="hidden fixed inset-0 bg-black/60 z-30 lg:hidden"></div>
+
+    <!-- Left Sidebar Navigation -->
+    <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-72 bg-vault-surface border-r border-vault-border flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out pt-16 lg:pt-0">
+      <div class="p-4 space-y-6 overflow-y-auto flex-1">
+
+        <!-- Archive Summary Telemetry -->
+        <div class="grid grid-cols-3 gap-2 p-3 rounded-xl bg-vault-bg border border-vault-border">
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-vault-muted">Releases</div>
+            <div id="statReleases" class="font-mono text-sm font-semibold text-vault-text mt-0.5">0</div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-vault-muted">Tracks</div>
+            <div id="statTracks" class="font-mono text-sm font-semibold text-vault-text mt-0.5">0</div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-vault-muted">Size</div>
+            <div id="statSize" class="font-mono text-sm font-semibold text-vault-amber mt-0.5">0 GB</div>
+          </div>
+        </div>
+
+        <!-- Categories / Folder Buckets -->
+        <div>
+          <div class="flex items-center justify-between mb-2 px-1">
+            <h2 class="text-[11px] font-semibold uppercase tracking-wider text-vault-muted">Archive Categories</h2>
+            <button id="resetFiltersBtn" class="text-[11px] text-vault-amber hover:underline hidden">Reset</button>
+          </div>
+          <nav id="categoryNav" class="space-y-1">
+            <!-- Dynamically populated -->
+          </nav>
+        </div>
+
+        <!-- Audio Formats Filter -->
+        <div>
+          <h2 class="text-[11px] font-semibold uppercase tracking-wider text-vault-muted mb-2 px-1">Audio Formats</h2>
+          <div id="formatChips" class="flex flex-wrap gap-1.5">
+            <!-- Dynamically populated -->
+          </div>
+        </div>
+
+        <!-- Rating Filter (RYM Style) -->
+        <div>
+          <h2 class="text-[11px] font-semibold uppercase tracking-wider text-vault-muted mb-2 px-1">Personal Rating</h2>
+          <div id="ratingFilters" class="space-y-1">
+            <button data-rating="all" class="rating-filter-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium bg-vault-elevated text-vault-text">
+              <span>All Ratings</span>
+            </button>
+            <button data-rating="4.5" class="rating-filter-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-vault-muted hover:bg-vault-elevated/60 hover:text-vault-text">
+              <span>★ 4.5+ (Classics)</span>
+            </button>
+            <button data-rating="4.0" class="rating-filter-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-vault-muted hover:bg-vault-elevated/60 hover:text-vault-text">
+              <span>★ 4.0+ (Essential)</span>
+            </button>
+            <button data-rating="3.0" class="rating-filter-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-vault-muted hover:bg-vault-elevated/60 hover:text-vault-text">
+              <span>★ 3.0+ (Solid)</span>
+            </button>
+            <button data-rating="unrated" class="rating-filter-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-vault-muted hover:bg-vault-elevated/60 hover:text-vault-text">
+              <span>Unrated / Backlog</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Artist Index -->
+        <div>
+          <div class="flex items-center justify-between mb-2 px-1">
+            <h2 class="text-[11px] font-semibold uppercase tracking-wider text-vault-muted">Artist Index</h2>
+            <span id="artistCountBadge" class="font-mono text-[10px] text-vault-muted">0</span>
+          </div>
+          <div id="artistList" class="space-y-0.5 max-h-56 overflow-y-auto pr-1">
+            <!-- Dynamically populated -->
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Folder Structure Tip Footer -->
+      <div class="p-3.5 border-t border-vault-border bg-vault-bg/50 text-[11px] text-vault-muted leading-relaxed">
+        <span class="font-mono text-vault-amber">Tip:</span> Point to <code class="text-vault-text">01_Music_Collection</code> to auto-group <code class="text-vault-text">Albums_and_Tracks</code> &amp; <code class="text-vault-text">Bootlegs_and_Live</code>.
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 flex flex-col min-w-0 pb-24">
+
+      <!-- Search, Filter & View Controls Bar -->
+      <div class="p-4 sm:px-6 border-b border-vault-border bg-vault-bg/60 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <!-- Search Box -->
+        <div class="relative flex-1 max-w-xl">
+          <svg class="w-4 h-4 text-vault-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          <input
+            type="text"
+            id="searchInput"
+            placeholder="Search artist, album, bootleg venue/date, tags, or notes..."
+            class="w-full pl-10 pr-9 py-2 rounded-xl bg-vault-surface border border-vault-border text-sm text-vault-text placeholder-vault-muted focus:outline-none focus:border-vault-amber transition"
+          />
+          <button id="clearSearchBtn" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-vault-muted hover:text-vault-text text-xs">✕</button>
+        </div>
+
+        <!-- Sort & View Toggle -->
+        <div class="flex items-center justify-between sm:justify-end gap-2.5">
+          <div class="flex items-center gap-1.5">
+            <label for="sortSelect" class="text-xs text-vault-muted hidden md:inline">Sort:</label>
+            <select id="sortSelect" class="px-3 py-2 rounded-xl bg-vault-surface border border-vault-border text-xs text-vault-text focus:outline-none focus:border-vault-amber cursor-pointer">
+              <option value="artist_asc">Artist (A → Z)</option>
+              <option value="year_desc">Year (Newest)</option>
+              <option value="year_asc">Year (Oldest)</option>
+              <option value="rating_desc">Rating (Highest)</option>
+              <option value="size_desc">Folder Size (Largest)</option>
+              <option value="tracks_desc">Track Count</option>
+            </select>
+          </div>
+
+          <!-- View Switcher -->
+          <div class="flex items-center bg-vault-surface border border-vault-border rounded-xl p-0.5">
+            <button id="gridViewBtn" class="p-1.5 rounded-lg bg-vault-elevated text-vault-amber transition" title="Crate Grid View" aria-label="Grid View">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+            </button>
+            <button id="listViewBtn" class="p-1.5 rounded-lg text-vault-muted hover:text-vault-text transition" title="Dense Archive Manifest View" aria-label="List View">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Filter Breadcrumbs & Results Count -->
+      <div class="px-4 sm:px-6 pt-4 pb-2 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 flex-wrap" id="activeFilterPills">
+          <span class="text-xs text-vault-muted">Showing <strong id="visibleCount" class="text-vault-text font-mono">0</strong> releases</span>
+        </div>
+        <div id="scanStatusText" class="font-mono text-[11px] text-vault-muted"></div>
+      </div>
+
+      <!-- Scanning Progress Overlay Banner -->
+      <div id="scanningBanner" class="hidden mx-4 sm:mx-6 my-2 p-4 rounded-xl bg-vault-surface border border-vault-amber/40 flex items-center gap-3">
+        <div class="w-5 h-5 border-2 border-vault-amber border-t-transparent rounded-full animate-spin shrink-0"></div>
+        <div class="min-w-0 flex-1">
+          <div class="text-sm font-medium text-vault-text">Scanning music directory...</div>
+          <div id="scanningDetail" class="font-mono text-xs text-vault-muted truncate">Reading folders and audio headers...</div>
+        </div>
+      </div>
+
+      <!-- Releases Container (Grid or Table) -->
+      <div id="releasesContainer" class="p-4 sm:px-6 flex-1">
+        <!-- Dynamically rendered -->
+      </div>
+
+    </main>
+  </div>
+
+  <!-- Slide-Over Discogs + RYM Release Inspector Drawer -->
+  <div id="drawerBackdrop" class="hidden fixed inset-0 bg-black/65 backdrop-blur-xs z-40 transition-opacity"></div>
+  <aside id="releaseDrawer" class="fixed inset-y-0 right-0 z-50 w-full max-w-xl bg-vault-surface border-l border-vault-border shadow-2xl transform translate-x-full transition-transform duration-250 ease-out flex flex-col">
+    <!-- Drawer Header -->
+    <div class="px-5 py-4 border-b border-vault-border flex items-center justify-between gap-3 bg-vault-bg/60">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="drawerCategoryBadge" class="font-mono text-[11px] px-2 py-0.5 rounded-md bg-vault-elevated border border-vault-border text-vault-amber truncate">Category</span>
+        <span id="drawerYearBadge" class="font-mono text-xs text-vault-muted">YYYY</span>
+      </div>
+      <button id="closeDrawerBtn" class="p-2 rounded-lg hover:bg-vault-elevated text-vault-muted hover:text-vault-text transition" aria-label="Close Inspector">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <!-- Drawer Scrollable Content -->
+    <div id="drawerBody" class="flex-1 overflow-y-auto p-5 space-y-6">
+      <!-- Populated dynamically when a release is clicked -->
+    </div>
+  </aside>
+
+  <!-- Persistent Mini Audio Player Bar (for local track previews) -->
+  <div id="audioPlayerBar" class="hidden fixed bottom-0 inset-x-0 z-30 bg-vault-surface/95 backdrop-blur-md border-t border-vault-border px-4 sm:px-6 py-2.5 shadow-2xl">
+    <div class="max-w-7xl mx-auto flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0 flex-1">
+        <button id="playerPlayPauseBtn" class="w-9 h-9 rounded-full bg-vault-amber hover:bg-vault-amberHover text-white flex items-center justify-center shrink-0 transition cursor-pointer">
+          <svg id="playIcon" class="w-4 h-4 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="pauseIcon" class="w-4 h-4 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+        </button>
+        <div class="min-w-0">
+          <div id="playerTrackTitle" class="text-xs sm:text-sm font-medium text-vault-text truncate">No track playing</div>
+          <div id="playerTrackMeta" class="font-mono text-[11px] text-vault-muted truncate">Select any track in a scanned release to audition</div>
+        </div>
+      </div>
+
+      <div class="hidden sm:flex items-center gap-3 flex-1 max-w-md">
+        <span id="playerCurrentTime" class="font-mono text-[11px] text-vault-muted w-10 text-right">0:00</span>
+        <input type="range" id="playerSeekBar" min="0" max="100" value="0" class="flex-1" />
+        <span id="playerDuration" class="font-mono text-[11px] text-vault-muted w-10">0:00</span>
+      </div>
+
+      <button id="closePlayerBtn" class="p-1.5 text-vault-muted hover:text-vault-text text-xs" title="Close Player">✕</button>
+    </div>
+    <audio id="htmlAudioElement" class="hidden"></audio>
+  </div>
+
+  <!-- Non-blocking Toast Notification -->
+  <div id="toastBox" class="fixed bottom-20 right-5 z-50 pointer-events-none opacity-0 transition-opacity duration-200">
+    <div id="toastMessage" class="px-4 py-2.5 rounded-xl bg-vault-elevated border border-vault-amber/50 text-xs font-medium text-vault-text shadow-xl"></div>
+  </div>
+
+  <script>
+    /**
+     * CrateVault Application State & Local Storage Persistence
+     */
+    const STORAGE_KEY = 'cratevault_user_metadata_v1';
+
+    const AUDIO_EXTENSIONS = new Set(['flac', 'wav', 'mp3', 'm4a', 'aiff', 'aif', 'ogg', 'opus', 'alac']);
+    const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp']);
+
+    const state = {
+      releases: [],
+      userMeta: loadUserMetadata(), // Keyed by release.id (relative folder path)
+      activeCategory: 'ALL',
+      activeFormat: 'ALL',
+      activeRating: 'all',
+      activeArtist: 'ALL',
+      searchQuery: '',
+      sortBy: 'artist_asc',
+      viewMode: 'grid', // 'grid' | 'list'
+      selectedReleaseId: null,
+      isDemo: true,
+      rootFolderName: '01_Music_Collection (Demo)',
+      currentAudioUrl: null
+    };
+
+    /**
+     * Load user-saved Discogs/RYM metadata (ratings, tags, notes, status) from localStorage
+     */
+    function loadUserMetadata() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch (err) {
+        console.warn('Could not read localStorage:', err);
+        return {};
+      }
+    }
+
+    function saveUserMetadata() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.userMeta));
+      } catch (err) {
+        console.warn('Could not write localStorage:', err);
+      }
+    }
+
+    function getReleaseUserMeta(releaseId) {
+      if (!state.userMeta[releaseId]) {
+        state.userMeta[releaseId] = {
+          rating: 0,
+          tags: [],
+          notes: '',
+          status: 'Owned',
+          catalogOrSource: ''
+        };
+      }
+      return state.userMeta[releaseId];
+    }
+
+    /**
+     * Toast Feedback Helper (never uses alert())
+     */
+    let toastTimer = null;
+    function showToast(msg) {
+      const box = document.getElementById('toastBox');
+      const text = document.getElementById('toastMessage');
+      text.textContent = msg;
+      box.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        box.classList.add('opacity-0');
+      }, 2800);
+    }
+
+    /**
+     * Utility Formatters
+     */
+    function formatBytes(bytes) {
+      if (!bytes || bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(i >= 3 ? 2 : 1)) + ' ' + sizes[i];
+    }
+
+    function formatSeconds(sec) {
+      if (!sec || isNaN(sec)) return '0:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    /**
+     * Deterministic Color Palette Generator for Typographic / Vinyl Crate Artwork
+     */
+    function getCoverPalette(seedStr) {
+      const palettes = [
+        { bg: 'from-[#2A2421] to-[#171412]', accent: '#E07A3F', ring: 'border-[#E07A3F]/30' },
+        { bg: 'from-[#1F2933] to-[#12171D]', accent: '#63B3ED', ring: 'border-[#63B3ED]/30' },
+        { bg: 'from-[#28232E] to-[#151219]', accent: '#B794F4', ring: 'border-[#B794F4]/30' },
+        { bg: 'from-[#1F2D27] to-[#111916]', accent: '#68D391', ring: 'border-[#68D391]/30' },
+        { bg: 'from-[#32271D] to-[#1A140F]', accent: '#F6AD55', ring: 'border-[#F6AD55]/30' },
+        { bg: 'from-[#2E2024] to-[#181012]', accent: '#FC8181', ring: 'border-[#FC8181]/30' }
+      ];
+      let hash = 0;
+      for (let i = 0; i < seedStr.length; i++) {
+        hash = seedStr.charCodeAt(i) + ((hash << 5) - hash);
+      }
+      return palettes[Math.abs(hash) % palettes.length];
+    }
+
+    /**
+     * Smart Folder & Bootleg Metadata Parser
+     * Understands structures like:
+     * - Albums_and_Tracks / Artist / [1998] Album Name
+     * - Bootlegs_and_Live / Artist - 1995-04-12 - London Brixton - SBD
+     * - DJ_or_Reference_Audio / Mixes / Set Name
+     */
+    function normalizeCategoryName(rawFolder) {
+      const lower = rawFolder.toLowerCase();
+      if (lower.includes('bootleg') || lower.includes('live')) return 'Bootlegs & Live';
+      if (lower.includes('dj') || lower.includes('reference') || lower.includes('mix')) return 'DJ / Reference Audio';
+      if (lower.includes('album') || lower.includes('track') || lower.includes('studio')) return 'Albums & Tracks';
+      return rawFolder.replace(/_/g, ' ');
+    }
+
+    function parseReleaseFolderMetadata(pathParts, folderName) {
+      // pathParts excludes the filename, e.g. ['01_Music_Collection', 'Bootlegs_and_Live', 'Radiohead - 1997-06-28 - Glastonbury - FM']
+      let category = 'Albums & Tracks';
+      let artist = 'Unknown Artist';
+      let title = folderName;
+      let year = '';
+      let bootlegMeta = null;
+
+      // Detect category from top-level folder inside root
+      if (pathParts.length >= 2) {
+        category = normalizeCategoryName(pathParts[1]);
+      }
+
+      // Check for Bootleg naming pattern: "Artist - YYYY-MM-DD - Venue - Source"
+      const bootlegRegex = /^(.+?)\s*-\s*(\d{4}(?:-\d{2}-\d{2})?)\s*-\s*(.+?)(?:\s*-\s*(AUD|SBD|FM|WEB|MATRIX|MTX|TV|BOOTLEG))?$/i;
+      const bootlegMatch = folderName.match(bootlegRegex);
+
+      if (bootlegMatch) {
+        artist = bootlegMatch[1].trim();
+        const fullDate = bootlegMatch[2].trim();
+        year = fullDate.slice(0, 4);
+        const venue = bootlegMatch[3].trim();
+        const source = bootlegMatch[4] ? bootlegMatch[4].toUpperCase() : 'LIVE';
+        title = `${fullDate} — ${venue}`;
+        bootlegMeta = { date: fullDate, venue, source };
+        if (pathParts.length < 2) category = 'Bootlegs & Live';
+      } else {
+        // Standard Artist / Album hierarchy
+        if (pathParts.length >= 4) {
+          artist = pathParts[2].replace(/_/g, ' ');
+        } else if (pathParts.length === 3) {
+          // Could be Category/Artist/Album OR Category/Artist - Album
+          const dashSplit = folderName.split(' - ');
+          if (dashSplit.length >= 2) {
+            artist = dashSplit[0].trim();
+            title = dashSplit.slice(1).join(' - ').trim();
+          } else {
+            artist = pathParts[2].replace(/_/g, ' ');
+          }
+        } else {
+          const dashSplit = folderName.split(' - ');
+          if (dashSplit.length >= 2) {
+            artist = dashSplit[0].trim();
+            title = dashSplit.slice(1).join(' - ').trim();
+          }
+        }
+
+        // Extract Year from brackets or leading digits e.g. "(1994) Dummy" or "1994 - Dummy" or "Dummy [1994]"
+        const yearMatch = title.match(/[\[\(]?((?:19|20)\d{2})[\]\)]?/);
+        if (yearMatch) {
+          year = yearMatch[1];
+          title = title
+            .replace(/^[\[\(]?(?:19|20)\d{2}[\]\)]?\s*[-–—]?\s*/, '')
+            .replace(/\s*[\[\(](?:19|20)\d{2}[\]\)]$/, '')
+            .trim() || title;
+        }
+      }
+
+      return { category, artist, title, year, bootlegMeta };
+    }
+
+    /**
+     * Build Release Objects from Scanned Audio & Image Entries
+     */
+    async function buildReleasesFromEntries(rootName, fileEntries) {
+      // Group files by their parent directory path
+      const folderMap = new Map();
+
+      for (const entry of fileEntries) {
+        const parts = entry.relativePath.split('/');
+        const fileName = parts[parts.length - 1];
+        const ext = fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : '';
+
+        const isAudio = AUDIO_EXTENSIONS.has(ext);
+        const isImage = IMAGE_EXTENSIONS.has(ext);
+        if (!isAudio && !isImage) continue;
+
+        const dirParts = parts.slice(0, -1);
+        const dirPath = dirParts.join('/') || rootName;
+
+        if (!folderMap.has(dirPath)) {
+          folderMap.set(dirPath, {
+            dirPath,
+            dirParts,
+            audioFiles: [],
+            imageFiles: []
+          });
+        }
+
+        const bucket = folderMap.get(dirPath);
+        if (isAudio) {
+          bucket.audioFiles.push({
+            name: fileName,
+            ext: ext.toUpperCase(),
+            size: entry.size,
+            fileObj: entry.fileObj || null,
+            handle: entry.handle || null
+          });
+        } else if (isImage) {
+          bucket.imageFiles.push({
+            name: fileName,
+            fileObj: entry.fileObj || null,
+            handle: entry.handle || null
+          });
+        }
+      }
+
+      const releases = [];
+      for (const [dirPath, bucket] of folderMap.entries()) {
+        if (bucket.audioFiles.length === 0) continue;
+
+        // Sort tracks naturally
+        bucket.audioFiles.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+
+        const folderName = bucket.dirParts[bucket.dirParts.length - 1] || rootName;
+        const parsed = parseReleaseFolderMetadata(bucket.dirParts, folderName);
+
+        // Formats & Total Size
+        const formatSet = new Set();
+        let totalSize = 0;
+        bucket.audioFiles.forEach(f => {
+          formatSet.add(f.ext);
+          totalSize += f.size || 0;
+        });
+
+        // Pick cover image if present (prefer cover/folder/front)
+        let coverUrl = null;
+        if (bucket.imageFiles.length > 0) {
+          const preferred = bucket.imageFiles.find(img => /cover|folder|front/i.test(img.name)) || bucket.imageFiles[0];
+          try {
+            const file = preferred.fileObj || (preferred.handle ? await preferred.handle.getFile() : null);
+            if (file) coverUrl = URL.createObjectURL(file);
+          } catch (e) {
+            console.warn('Cover read skipped:', e);
+          }
+        }
+
+        const releaseId = dirPath;
+        const existingMeta = getReleaseUserMeta(releaseId);
+        // Auto-populate source badge for bootlegs if user hasn't set custom catalog info yet
+        if (parsed.bootlegMeta && !existingMeta.catalogOrSource) {
+          existingMeta.catalogOrSource = `${parsed.bootlegMeta.source} · ${parsed.bootlegMeta.venue}`;
+        }
+
+        releases.push({
+          id: releaseId,
+          path: dirPath,
+          category: parsed.category,
+          artist: parsed.artist,
+          title: parsed.title,
+          year: parsed.year,
+          bootlegMeta: parsed.bootlegMeta,
+          formats: Array.from(formatSet),
+          totalSize,
+          trackCount: bucket.audioFiles.length,
+          tracks: bucket.audioFiles,
+          coverUrl
+        });
+      }
+
+      return releases;
+    }
+
+    /**
+     * File System Access API Scanner + Automatic <input webkitdirectory> Fallback
+     */
+    async function triggerFolderScan() {
+      // Check if showDirectoryPicker is available and not blocked by cross-origin iframe policy
+      if (typeof window.showDirectoryPicker === 'function') {
+        try {
+          const dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+          await scanDirectoryHandle(dirHandle);
+          return;
+        } catch (err) {
+          if (err.name === 'AbortError') return; // User cancelled dialog
+          // SecurityError / NotAllowedError happens inside sandboxed iframes -> fall back smoothly
+          console.info('Falling back to webkitdirectory input:', err.message);
+        }
+      }
+
+      // Trigger hidden webkitdirectory file input
+      document.getElementById('fallbackDirInput').click();
+    }
+
+    async function scanDirectoryHandle(rootHandle) {
+      const banner = document.getElementById('scanningBanner');
+      const detail = document.getElementById('scanningDetail');
+      banner.classList.remove('hidden');
+
+      const entries = [];
+      let scannedDirs = 0;
+
+      async function walk(handle, currentPath) {
+        scannedDirs++;
+        if (scannedDirs % 5 === 0) {
+          detail.textContent = `Scanning: ${currentPath}`;
+        }
+        for await (const [name, childHandle] of handle.entries()) {
+          if (name.startsWith('.')) continue; // Skip hidden macOS ._ files
+          const relPath = `${currentPath}/${name}`;
+          if (childHandle.kind === 'directory') {
+            await walk(childHandle, relPath);
+          } else if (childHandle.kind === 'file') {
+            const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+            if (AUDIO_EXTENSIONS.has(ext) || IMAGE_EXTENSIONS.has(ext)) {
+              const file = await childHandle.getFile();
+              entries.push({
+                relativePath: relPath,
+                size: file.size,
+                fileObj: file,
+                handle: childHandle
+              });
+            }
+          }
+        }
+      }
+
+      try {
+        await walk(rootHandle, rootHandle.name);
+        const releases = await buildReleasesFromEntries(rootHandle.name, entries);
+        state.releases = releases;
+        state.isDemo = false;
+        state.rootFolderName = rootHandle.name;
+        resetFilters();
+        renderAll();
+        showToast(`Scanned ${releases.length} releases from "${rootHandle.name}"`);
+      } catch (err) {
+        console.error('Error scanning directory:', err);
+        showToast('Error scanning folder. Check permissions and try again.');
+      } finally {
+        banner.classList.add('hidden');
+      }
+    }
+
+    // Handle fallback <input type="file" webkitdirectory>
+    document.getElementById('fallbackDirInput').addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0) return;
+
+      const banner = document.getElementById('scanningBanner');
+      const detail = document.getElementById('scanningDetail');
+      banner.classList.remove('hidden');
+      detail.textContent = `Indexing ${files.length} files...`;
+
+      try {
+        const rootName = files[0].webkitRelativePath.split('/')[0] || 'Music_Folder';
+        const entries = files
+          .filter(f => !f.name.startsWith('.'))
+          .map(f => ({
+            relativePath: f.webkitRelativePath,
+            size: f.size,
+            fileObj: f
+          }));
+
+        const releases = await buildReleasesFromEntries(rootName, entries);
+        state.releases = releases;
+        state.isDemo = false;
+        state.rootFolderName = rootName;
+        resetFilters();
+        renderAll();
+        showToast(`Indexed ${releases.length} releases from "${rootName}"`);
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to process selected folder.');
+      } finally {
+        banner.classList.add('hidden');
+        e.target.value = '';
+      }
+    });
+
+    /**
+     * Rich Demo Archive Generator (Mirrors Crucial 1TB / 01_Music_Collection Structure)
+     */
+    function loadDemoArchive() {
+      const demoReleases = [
+        {
+          id: '01_Music_Collection/Albums_and_Tracks/Boards of Canada/[1998] Music Has the Right to Children',
+          path: '01_Music_Collection/Albums_and_Tracks/Boards of Canada/[1998] Music Has the Right to Children',
+          category: 'Albums & Tracks',
+          artist: 'Boards of Canada',
+          title: 'Music Has the Right to Children',
+          year: '1998',
+          bootlegMeta: null,
+          formats: ['FLAC'],
+          totalSize: 412800000,
+          trackCount: 17,
+          coverUrl: null,
+          tracks: [
+            { name: '01. Wildlife Analysis.flac', ext: 'FLAC', size: 11200000 },
+            { name: '02. An Eagle in Your Mind.flac', ext: 'FLAC', size: 38400000 },
+            { name: '03. The Color of the Fire.flac', ext: 'FLAC', size: 12100000 },
+            { name: '04. Telephasic Workshop.flac', ext: 'FLAC', size: 41900000 },
+            { name: '05. Triangles & Rhombuses.flac', ext: 'FLAC', size: 13500000 },
+            { name: '06. Sixtyten.flac', ext: 'FLAC', size: 35800000 },
+            { name: '07. Turquoise Hexagon Sun.flac', ext: 'FLAC', size: 33200000 },
+            { name: '08. Roygbiv.flac', ext: 'FLAC', size: 16400000 }
+          ]
+        },
+        {
+          id: '01_Music_Collection/Albums_and_Tracks/Portishead/[1994] Dummy',
+          path: '01_Music_Collection/Albums_and_Tracks/Portishead/[1994] Dummy',
+          category: 'Albums & Tracks',
+          artist: 'Portishead',
+          title: 'Dummy',
+          year: '1994',
+          bootlegMeta: null,
+          formats: ['FLAC'],
+          totalSize: 328500000,
+          trackCount: 11,
+          coverUrl: null,
+          tracks: [
+            { name: '01. Mysterons.flac', ext: 'FLAC', size: 32100000 },
+            { name: '02. Sour Times.flac', ext: 'FLAC', size: 28400000 },
+            { name: '03. Strangers.flac', ext: 'FLAC', size: 25900000 },
+            { name: '04. It Could Be Sweet.flac', ext: 'FLAC', size: 27600000 },
+            { name: '05. Wandering Star.flac', ext: 'FLAC', size: 31200000 },
+            { name: '06. Roads.flac', ext: 'FLAC', size: 33900000 },
+            { name: '07. Glory Box.flac', ext: 'FLAC', size: 34500000 }
+          ]
+        },
+        {
+          id: '01_Music_Collection/Bootlegs_and_Live/Radiohead - 1997-06-28 - Glastonbury Festival - FM',
+          path: '01_Music_Collection/Bootlegs_and_Live/Radiohead - 1997-06-28 - Glastonbury Festival - FM',
+          category: 'Bootlegs & Live',
+          artist: 'Radiohead',
+          title: '1997-06-28 — Glastonbury Festival',
+          year: '1997',
+          bootlegMeta: { date: '1997-06-28', venue: 'Glastonbury Festival', source: 'FM' },
+          formats: ['FLAC'],
+          totalSize: 584200000,
+          trackCount: 14,
+          coverUrl: null,
+          tracks: [
+            { name: '01. Lucky (Live FM).flac', ext: 'FLAC', size: 34200000 },
+            { name: '02. Bones (Live FM).flac', ext: 'FLAC', size: 26800000 },
+            { name: '03. Airbag (Live FM).flac', ext: 'FLAC', size: 38900000 },
+            { name: '04. Exit Music (For a Film).flac', ext: 'FLAC', size: 36100000 },
+            { name: '05. Paranoid Android.flac', ext: 'FLAC', size: 51400000 },
+            { name: '06. Street Spirit (Fade Out).flac', ext: 'FLAC', size: 42100000 }
+          ]
+        },
+        {
+          id: '01_Music_Collection/Bootlegs_and_Live/Burial & Four Tet - 2011-03-19 - Rinse FM Broadcast - SBD',
+          path: '01_Music_Collection/Bootlegs_and_Live/Burial & Four Tet - 2011-03-19 - Rinse FM Broadcast - SBD',
+          category: 'Bootlegs & Live',
+          artist: 'Burial & Four Tet',
+          title: '2011-03-19 — Rinse FM Broadcast',
+          year: '2011',
+          bootlegMeta: { date: '2011-03-19', venue: 'Rinse FM Broadcast', source: 'SBD' },
+          formats: ['WAV'],
+          totalSize: 1180000000,
+          trackCount: 2,
+          coverUrl: null,
+          tracks: [
+            { name: '01. Rinse FM Part 1 (Lossless Archive).wav', ext: 'WAV', size: 610000000 },
+            { name: '02. Rinse FM Part 2 (Lossless Archive).wav', ext: 'WAV', size: 570000000 }
+          ]
+        },
+        {
+          id: '01_Music_Collection/Albums_and_Tracks/Aphex Twin/[1994] Selected Ambient Works Volume II',
+          path: '01_Music_Collection/Albums_and_Tracks/Aphex Twin/[1994] Selected Ambient Works Volume II',
+          category: 'Albums & Tracks',
+          artist: 'Aphex Twin',
+          title: 'Selected Ambient Works Volume II',
+          year: '1994',
+          bootlegMeta: null,
+          formats: ['FLAC'],
+          totalSize: 845000000,
+          trackCount: 25,
+          coverUrl: null,
+          tracks: [
+            { name: '01. #1 (Cliffs).flac', ext: 'FLAC', size: 38200000 },
+            { name: '02. #2 (Radiator).flac', ext: 'FLAC', size: 34100000 },
+            { name: '03. #3 (Rhubarb).flac', ext: 'FLAC', size: 44800000 },
+            { name: '07. #7 (Curtains).flac', ext: 'FLAC', size: 46200000 },
+            { name: '19. #19 (Stone in Focus).flac', ext: 'FLAC', size: 51900000 }
+          ]
+        },
+        {
+          id: '01_Music_Collection/DJ_or_Reference_Audio/System_Calibration_and_Sub_Tests',
+          path: '01_Music_Collection/DJ_or_Reference_Audio/System_Calibration_and_Sub_Tests',
+          category: 'DJ / Reference Audio',
+          artist: 'Reference Suite',
+          title: 'System Calibration & Sub Tests',
+          year: '2024',
+          bootlegMeta: null,
+          formats: ['WAV', 'AIFF'],
+          totalSize: 295000000,
+          trackCount: 6,
+          coverUrl: null,
+          tracks: [
+            { name: '01. Pink_Noise_24bit_48kHz.wav', ext: 'WAV', size: 52000000 },
+            { name: '02. Sub_Sweep_20Hz_120Hz.wav', ext: 'WAV', size: 48000000 },
+            { name: '03. Transient_Phase_Check.aiff', ext: 'AIFF', size: 44000000 }
+          ]
+        },
+        {
+          id: '01_Music_Collection/Bootlegs_and_Live/Can - 1972-02-03 - Cologne Sporthalle - AUD',
+          path: '01_Music_Collection/Bootlegs_and_Live/Can - 1972-02-03 - Cologne Sporthalle - AUD',
+          category: 'Bootlegs & Live',
+          artist: 'Can',
+          title: '1972-02-03 — Cologne Sporthalle',
+          year: '1972',
+          bootlegMeta: { date: '1972-02-03', venue: 'Cologne Sporthalle', source: 'AUD' },
+          formats: ['MP3'],
+          totalSize: 164000000,
+          trackCount: 5,
+          coverUrl: null,
+          tracks: [
+            { name: '01. Pinch (Live 1972).mp3', ext: 'MP3', size: 42000000 },
+            { name: '02. Spoon (Live 1972).mp3', ext: 'MP3', size: 31000000 },
+            { name: '03. Halleluwah (Extended Jam).mp3', ext: 'MP3', size: 58000000 }
+          ]
+        },
+        {
+          id: '01_Music_Collection/DJ_or_Reference_Audio/Late_Night_Dub_and_Ambient_Selector_Pack',
+          path: '01_Music_Collection/DJ_or_Reference_Audio/Late_Night_Dub_and_Ambient_Selector_Pack',
+          category: 'DJ / Reference Audio',
+          artist: 'Various Artists',
+          title: 'Late Night Dub & Ambient Selector Pack',
+          year: '2025',
+          bootlegMeta: null,
+          formats: ['FLAC', 'MP3'],
+          totalSize: 512000000,
+          trackCount: 12,
+          coverUrl: null,
+          tracks: [
+            { name: '01. Basic Channel - Phylyps Trak II.flac', ext: 'FLAC', size: 54000000 },
+            { name: '02. Deepchord - Vantage Isle.flac', ext: 'FLAC', size: 49000000 },
+            { name: '03. Gas - Pop 4.mp3', ext: 'MP3', size: 19200000 }
+          ]
+        }
+      ];
+
+      // Seed default Discogs/RYM ratings & notes if user hasn't edited them yet
+      const seedPresets = {
+        '01_Music_Collection/Albums_and_Tracks/Boards of Canada/[1998] Music Has the Right to Children': {
+          rating: 5.0,
+          tags: ['IDM', 'Ambient Techno', 'Downtempo', 'Nostalgic', 'Analog'],
+          notes: 'Warp Records UK pressing rip (WARPLP55). Warm tape saturation and degraded VHS synth textures.',
+          status: 'Heavy Rotation',
+          catalogOrSource: 'Warp Records · WARPLP55'
+        },
+        '01_Music_Collection/Albums_and_Tracks/Portishead/[1994] Dummy': {
+          rating: 4.5,
+          tags: ['Trip Hop', 'Bristol Sound', 'Downtempo', 'Noir'],
+          notes: 'Go! Beat original CD rip. Essential reference for low-end sub balance and dusty breakbeats.',
+          status: 'Owned',
+          catalogOrSource: 'Go! Beat · 828 522-2'
+        },
+        '01_Music_Collection/Bootlegs_and_Live/Radiohead - 1997-06-28 - Glastonbury Festival - FM': {
+          rating: 4.5,
+          tags: ['Alternative Rock', 'Live Broadcast', 'OK Computer Era'],
+          notes: 'BBC Radio 1 FM broadcast capture. Rain-soaked Glastonbury headline set; Paranoid Android performance is peak.',
+          status: 'Owned',
+          catalogOrSource: 'FM · BBC Radio 1 Broadcast'
+        },
+        '01_Music_Collection/Bootlegs_and_Live/Burial & Four Tet - 2011-03-19 - Rinse FM Broadcast - SBD': {
+          rating: 4.5,
+          tags: ['UK Garage', 'Future Garage', 'Dubstep', 'Radio Mix'],
+          notes: 'Direct soundboard stream archive featuring unreleased dubplates and Nova early mix.',
+          status: 'Heavy Rotation',
+          catalogOrSource: 'SBD · Rinse FM London'
+        },
+        '01_Music_Collection/Albums_and_Tracks/Aphex Twin/[1994] Selected Ambient Works Volume II': {
+          rating: 5.0,
+          tags: ['Dark Ambient', 'Ambient', 'Drone', 'Minimal'],
+          notes: 'Complete 25-track edition including Stone in Focus (#19).',
+          status: 'Owned',
+          catalogOrSource: 'Warp Records · WARPCD21'
+        },
+        '01_Music_Collection/DJ_or_Reference_Audio/System_Calibration_and_Sub_Tests': {
+          rating: 4.0,
+          tags: ['Studio Reference', 'Acoustics', 'Calibration'],
+          notes: 'Used when checking headphone/monitor translation before archiving Reaper bounces.',
+          status: 'Owned',
+          catalogOrSource: 'Internal Reference Suite'
+        }
+      };
+
+      for (const [id, preset] of Object.entries(seedPresets)) {
+        if (!state.userMeta[id]) {
+          state.userMeta[id] = preset;
+        }
+      }
+      saveUserMetadata();
+
+      state.releases = demoReleases;
+      state.isDemo = true;
+      state.rootFolderName = '01_Music_Collection (Demo)';
+      resetFilters();
+      renderAll();
+    }
+
+    /**
+     * Filtering & Sorting Engine
+     */
+    function getFilteredReleases() {
+      const q = state.searchQuery.trim().toLowerCase();
+
+      const filtered = state.releases.filter(rel => {
+        const meta = getReleaseUserMeta(rel.id);
+
+        if (state.activeCategory !== 'ALL' && rel.category !== state.activeCategory) {
+          return false;
+        }
+        if (state.activeFormat !== 'ALL' && !rel.formats.includes(state.activeFormat)) {
+          return false;
+        }
+        if (state.activeArtist !== 'ALL' && rel.artist !== state.activeArtist) {
+          return false;
+        }
+        if (state.activeRating !== 'all') {
+          if (state.activeRating === 'unrated') {
+            if (meta.rating && meta.rating > 0) return false;
+          } else {
+            const minR = parseFloat(state.activeRating);
+            if (!meta.rating || meta.rating < minR) return false;
+          }
+        }
+
+        if (q) {
+          const haystack = [
+            rel.artist,
+            rel.title,
+            rel.year,
+            rel.category,
+            rel.path,
+            meta.notes,
+            meta.catalogOrSource,
+            meta.status,
+            ...(meta.tags || []),
+            ...rel.tracks.map(t => t.name)
+          ].join(' ').toLowerCase();
+
+          if (!haystack.includes(q)) return false;
+        }
+
+        return true;
+      });
+
+      // Sort
+      filtered.sort((a, b) => {
+        const metaA = getReleaseUserMeta(a.id);
+        const metaB = getReleaseUserMeta(b.id);
+
+        switch (state.sortBy) {
+          case 'artist_asc':
+            return a.artist.localeCompare(b.artist) || (b.year || '').localeCompare(a.year || '');
+          case 'year_desc':
+            return (b.year || '0000').localeCompare(a.year || '0000') || a.artist.localeCompare(b.artist);
+          case 'year_asc':
+            return (a.year || '9999').localeCompare(b.year || '9999') || a.artist.localeCompare(b.artist);
+          case 'rating_desc':
+            return (metaB.rating || 0) - (metaA.rating || 0) || a.artist.localeCompare(b.artist);
+          case 'size_desc':
+            return b.totalSize - a.totalSize;
+          case 'tracks_desc':
+            return b.trackCount - a.trackCount;
+          default:
+            return 0;
+        }
+      });
+
+      return filtered;
+    }
+
+    function resetFilters() {
+      state.activeCategory = 'ALL';
+      state.activeFormat = 'ALL';
+      state.activeRating = 'all';
+      state.activeArtist = 'ALL';
+      state.searchQuery = '';
+      document.getElementById('searchInput').value = '';
+      document.getElementById('clearSearchBtn').classList.add('hidden');
+    }
+
+    /**
+     * Render Sidebar Navigation & Telemetry
+     */
+    function renderSidebar() {
+      // Telemetry
+      const totalReleases = state.releases.length;
+      const totalTracks = state.releases.reduce((acc, r) => acc + r.trackCount, 0);
+      const totalBytes = state.releases.reduce((acc, r) => acc + r.totalSize, 0);
+
+      document.getElementById('statReleases').textContent = totalReleases;
+      document.getElementById('statTracks').textContent = totalTracks;
+      document.getElementById('statSize').textContent = formatBytes(totalBytes);
+
+      const badge = document.getElementById('sourceBadge');
+      badge.textContent = state.isDemo ? 'Demo Archive' : state.rootFolderName;
+      badge.className = state.isDemo
+        ? 'font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-vault-surface border border-vault-border text-vault-muted'
+        : 'font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-vault-amber/15 border border-vault-amber/40 text-vault-amber';
+
+      // Show/hide Reset button
+      const hasFilter = state.activeCategory !== 'ALL' || state.activeFormat !== 'ALL' || state.activeRating !== 'all' || state.activeArtist !== 'ALL' || state.searchQuery !== '';
+      document.getElementById('resetFiltersBtn').classList.toggle('hidden', !hasFilter);
+
+      // Categories
+      const catCounts = { ALL: totalReleases };
+      state.releases.forEach(r => {
+        catCounts[r.category] = (catCounts[r.category] || 0) + 1;
+      });
+
+      const defaultOrder = ['ALL', 'Albums & Tracks', 'Bootlegs & Live', 'DJ / Reference Audio'];
+      const dynamicCats = Object.keys(catCounts).filter(c => !defaultOrder.includes(c)).sort();
+      const allCats = [...defaultOrder.filter(c => c === 'ALL' || catCounts[c] > 0), ...dynamicCats];
+
+      const catNav = document.getElementById('categoryNav');
+      catNav.innerHTML = allCats.map(cat => {
+        const active = state.activeCategory === cat;
+        const label = cat === 'ALL' ? 'All Archive Releases' : cat;
+        const icon = cat === 'ALL' ? '◈' : cat.includes('Bootleg') ? '◉' : cat.includes('DJ') ? '◈' : '▤';
+        return `
+          <button data-cat="${escapeHtml(cat)}" class="cat-btn w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer ${active ? 'bg-vault-amber text-white shadow-sm' : 'text-vault-muted hover:bg-vault-elevated hover:text-vault-text'}">
+            <span class="flex items-center gap-2 truncate">
+              <span class="opacity-75">${icon}</span>
+              <span class="truncate">${escapeHtml(label)}</span>
+            </span>
+            <span class="font-mono text-[11px] ${active ? 'text-white/90' : 'text-vault-muted'}">${catCounts[cat] || 0}</span>
+          </button>
+        `;
+      }).join('');
+
+      catNav.querySelectorAll('.cat-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeCategory = btn.dataset.cat;
+          renderAll();
+          closeMobileSidebar();
+        });
+      });
+
+      // Audio Formats
+      const formatCounts = {};
+      state.releases.forEach(r => r.formats.forEach(f => {
+        formatCounts[f] = (formatCounts[f] || 0) + 1;
+      }));
+
+      const formatChips = document.getElementById('formatChips');
+      const formats = ['ALL', ...Object.keys(formatCounts).sort()];
+      formatChips.innerHTML = formats.map(fmt => {
+        const active = state.activeFormat === fmt;
+        return `
+          <button data-fmt="${fmt}" class="fmt-btn font-mono text-[11px] px-2.5 py-1 rounded-lg border transition cursor-pointer ${active ? 'bg-vault-amber/20 border-vault-amber text-vault-amber font-semibold' : 'bg-vault-bg border-vault-border text-vault-muted hover:text-vault-text'}">
+            ${fmt === 'ALL' ? 'Any' : fmt}${fmt !== 'ALL' ? ` (${formatCounts[fmt]})` : ''}
+          </button>
+        `;
+      }).join('');
+
+      formatChips.querySelectorAll('.fmt-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeFormat = btn.dataset.fmt;
+          renderAll();
+          closeMobileSidebar();
+        });
+      });
+
+      // Rating filter highlight
+      document.querySelectorAll('.rating-filter-btn').forEach(btn => {
+        const active = btn.dataset.rating === state.activeRating;
+        btn.className = `rating-filter-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${active ? 'bg-vault-elevated text-vault-gold font-semibold' : 'text-vault-muted hover:bg-vault-elevated/60 hover:text-vault-text'}`;
+      });
+
+      // Artist Index
+      const artistCounts = {};
+      state.releases.forEach(r => {
+        artistCounts[r.artist] = (artistCounts[r.artist] || 0) + 1;
+      });
+      const sortedArtists = Object.keys(artistCounts).sort((a, b) => a.localeCompare(b));
+      document.getElementById('artistCountBadge').textContent = sortedArtists.length;
+
+      const artistList = document.getElementById('artistList');
+      artistList.innerHTML = [
+        `<button data-artist="ALL" class="artist-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${state.activeArtist === 'ALL' ? 'bg-vault-elevated text-vault-text font-medium' : 'text-vault-muted hover:text-vault-text'}">
+          <span>All Artists</span>
+        </button>`,
+        ...sortedArtists.map(artist => {
+          const active = state.activeArtist === artist;
+          return `
+            <button data-artist="${escapeHtml(artist)}" class="artist-btn w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${active ? 'bg-vault-elevated text-vault-amber font-medium' : 'text-vault-muted hover:bg-vault-elevated/50 hover:text-vault-text'}">
+              <span class="truncate pr-2">${escapeHtml(artist)}</span>
+              <span class="font-mono text-[10px] text-vault-muted">${artistCounts[artist]}</span>
+            </button>
+          `;
+        })
+      ].join('');
+
+      artistList.querySelectorAll('.artist-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeArtist = btn.dataset.artist;
+          renderAll();
+          closeMobileSidebar();
+        });
+      });
+    }
+
+    /**
+     * Render Star Badge Helper
+     */
+    function renderRatingBadge(rating) {
+      if (!rating || rating <= 0) {
+        return `<span class="font-mono text-[11px] text-vault-muted/70">Unrated</span>`;
+      }
+      return `
+        <span class="inline-flex items-center gap-1 font-mono text-xs font-semibold text-vault-gold">
+          <span>★</span>
+          <span>${Number(rating).toFixed(1)}</span>
+        </span>
+      `;
+    }
+
+    /**
+     * Render Main Releases Grid or List View
+     */
+    function renderReleases() {
+      const filtered = getFilteredReleases();
+      document.getElementById('visibleCount').textContent = filtered.length;
+
+      // Active filter pills
+      const pillsContainer = document.getElementById('activeFilterPills');
+      const pills = [`<span class="text-xs text-vault-muted">Showing <strong class="text-vault-text font-mono">${filtered.length}</strong> releases</span>`];
+
+      if (state.activeCategory !== 'ALL') {
+        pills.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-vault-surface border border-vault-border text-[11px] text-vault-amber">${escapeHtml(state.activeCategory)} <button onclick="state.activeCategory='ALL';renderAll();" class="hover:text-white">✕</button></span>`);
+      }
+      if (state.activeFormat !== 'ALL') {
+        pills.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-vault-surface border border-vault-border font-mono text-[11px] text-vault-text">${escapeHtml(state.activeFormat)} <button onclick="state.activeFormat='ALL';renderAll();" class="hover:text-vault-amber">✕</button></span>`);
+      }
+      if (state.activeArtist !== 'ALL') {
+        pills.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-vault-surface border border-vault-border text-[11px] text-vault-text">${escapeHtml(state.activeArtist)} <button onclick="state.activeArtist='ALL';renderAll();" class="hover:text-vault-amber">✕</button></span>`);
+      }
+      if (state.activeRating !== 'all') {
+        pills.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-vault-surface border border-vault-border text-[11px] text-vault-gold">Rating: ${escapeHtml(state.activeRating)} <button onclick="state.activeRating='all';renderAll();" class="hover:text-white">✕</button></span>`);
+      }
+      pillsContainer.innerHTML = pills.join('');
+
+      const container = document.getElementById('releasesContainer');
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="rounded-2xl border border-dashed border-vault-border bg-vault-surface/40 p-12 text-center max-w-lg mx-auto my-8">
+            <div class="w-12 h-12 rounded-2xl bg-vault-elevated flex items-center justify-center mx-auto mb-3 text-vault-muted text-xl">⌕</div>
+            <h3 class="text-base font-semibold text-vault-text">No matching releases found</h3>
+            <p class="text-xs text-vault-muted mt-1.5 leading-relaxed">Try clearing your search or category filters, or select another folder on your drive.</p>
+            <button onclick="resetFilters();renderAll();" class="mt-4 px-4 py-2 rounded-xl bg-vault-elevated hover:bg-vault-border text-xs font-medium text-vault-text transition">Reset All Filters</button>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.viewMode === 'grid') {
+        container.innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            ${filtered.map(rel => {
+              const meta = getReleaseUserMeta(rel.id);
+              const palette = getCoverPalette(rel.artist + rel.title);
+              const isBootleg = rel.category === 'Bootlegs & Live' || rel.bootlegMeta;
+
+              const artworkHtml = rel.coverUrl
+                ? `<img src="${rel.coverUrl}" alt="${escapeHtml(rel.title)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />`
+                : `
+                  <div class="w-full h-full bg-gradient-to-br ${palette.bg} vinyl-label-pattern p-4 flex flex-col justify-between relative overflow-hidden">
+                    <div class="flex items-center justify-between gap-2 z-10">
+                      <span class="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-black/40 border border-white/10 text-vault-text/90">
+                        ${rel.bootlegMeta ? rel.bootlegMeta.source : (rel.year || 'ARCHIVE')}
+                      </span>
+                      <span class="font-mono text-[10px] text-white/60">${rel.formats.join('/')}</span>
+                    </div>
+                    <div class="z-10 my-auto py-2">
+                      <div class="text-[11px] font-medium uppercase tracking-wider opacity-75 truncate" style="color: ${palette.accent}">${escapeHtml(rel.artist)}</div>
+                      <div class="text-sm sm:text-base font-bold text-vault-text leading-snug line-clamp-2 mt-0.5">${escapeHtml(rel.title)}</div>
+                    </div>
+                    <div class="flex items-center justify-between text-[10px] font-mono text-white/50 z-10 border-t border-white/10 pt-2">
+                      <span>${rel.trackCount} TRK</span>
+                      <span>${formatBytes(rel.totalSize)}</span>
+                    </div>
+                  </div>
+                `;
+
+              return `
+                <article data-id="${escapeHtml(rel.id)}" class="release-card group rounded-2xl bg-vault-surface border border-vault-border hover:border-vault-amber/60 overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/40 cursor-pointer">
+                  <!-- Cover / Typographic Crate Sleeve -->
+                  <div class="aspect-square w-full bg-vault-bg relative overflow-hidden border-b border-vault-border">
+                    ${artworkHtml}
+                    <!-- Hover Quick Badge -->
+                    <div class="absolute top-2.5 right-2.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <span class="px-2.5 py-1 rounded-lg bg-vault-bg/90 backdrop-blur-md border border-vault-border text-[11px] font-medium text-vault-text shadow">Inspect</span>
+                    </div>
+                  </div>
+
+                  <!-- Card Metadata -->
+                  <div class="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+                    <div>
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-medium text-vault-amber truncate">${escapeHtml(rel.artist)}</span>
+                        ${renderRatingBadge(meta.rating)}
+                      </div>
+                      <h3 class="text-sm font-semibold text-vault-text leading-snug line-clamp-1 mt-0.5" title="${escapeHtml(rel.title)}">${escapeHtml(rel.title)}</h3>
+                    </div>
+
+                    <!-- Tags Preview -->
+                    <div class="flex flex-wrap gap-1 min-h-[20px]">
+                      ${isBootleg ? `<span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20">LIVE</span>` : ''}
+                      ${(meta.tags || []).slice(0, 2).map(tag => `
+                        <span class="text-[10px] px-1.5 py-0.5 rounded bg-vault-elevated text-vault-muted truncate max-w-[110px]">${escapeHtml(tag)}</span>
+                      `).join('')}
+                    </div>
+
+                    <!-- Bottom Technical Strip -->
+                    <div class="pt-2 border-t border-vault-border/80 flex items-center justify-between font-mono text-[11px] text-vault-muted">
+                      <span>${rel.year || '—'} · ${rel.formats.join('+')}</span>
+                      <span>${rel.trackCount} trk · ${formatBytes(rel.totalSize)}</span>
+                    </div>
+                  </div>
+                </article>
+              `;
+            }).join('')}
+          </div>
+        `;
+      } else {
+        // Dense Archive Manifest Table View
+        container.innerHTML = `
+          <div class="rounded-2xl border border-vault-border bg-vault-surface overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-vault-border bg-vault-bg/60 text-[11px] font-mono uppercase tracking-wider text-vault-muted">
+                  <th class="py-3 px-4">Artist</th>
+                  <th class="py-3 px-4">Release / Bootleg Event</th>
+                  <th class="py-3 px-3">Year</th>
+                  <th class="py-3 px-3">Category</th>
+                  <th class="py-3 px-3">Format</th>
+                  <th class="py-3 px-3">Tracks / Size</th>
+                  <th class="py-3 px-4 text-right">Rating</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-vault-border/70 text-xs">
+                ${filtered.map(rel => {
+                  const meta = getReleaseUserMeta(rel.id);
+                  return `
+                    <tr data-id="${escapeHtml(rel.id)}" class="release-card hover:bg-vault-elevated/70 transition cursor-pointer">
+                      <td class="py-3 px-4 font-medium text-vault-amber whitespace-nowrap">${escapeHtml(rel.artist)}</td>
+                      <td class="py-3 px-4">
+                        <div class="font-semibold text-vault-text">${escapeHtml(rel.title)}</div>
+                        ${meta.tags && meta.tags.length ? `<div class="text-[11px] text-vault-muted mt-0.5">${meta.tags.slice(0, 3).map(escapeHtml).join(' · ')}</div>` : ''}
+                      </td>
+                      <td class="py-3 px-3 font-mono text-vault-muted">${rel.year || '—'}</td>
+                      <td class="py-3 px-3 whitespace-nowrap">
+                        <span class="px-2 py-0.5 rounded-md bg-vault-bg border border-vault-border text-[11px] text-vault-muted">${escapeHtml(rel.category)}</span>
+                      </td>
+                      <td class="py-3 px-3 font-mono text-[11px] text-vault-text">${rel.formats.join(', ')}</td>
+                      <td class="py-3 px-3 font-mono text-[11px] text-vault-muted whitespace-nowrap">${rel.trackCount} trk · ${formatBytes(rel.totalSize)}</td>
+                      <td class="py-3 px-4 text-right whitespace-nowrap">${renderRatingBadge(meta.rating)}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      // Bind Click Listeners to Open Slide-Over Inspector
+      container.querySelectorAll('.release-card').forEach(el => {
+        el.addEventListener('click', () => {
+          openReleaseDrawer(el.dataset.id);
+        });
+      });
+    }
+
+    /**
+     * Slide-Over Discogs + RYM Release Inspector Drawer
+     */
+    function openReleaseDrawer(releaseId) {
+      const rel = state.releases.find(r => r.id === releaseId);
+      if (!rel) return;
+
+      state.selectedReleaseId = releaseId;
+      const meta = getReleaseUserMeta(releaseId);
+      const palette = getCoverPalette(rel.artist + rel.title);
+
+      document.getElementById('drawerCategoryBadge').textContent = rel.category;
+      document.getElementById('drawerYearBadge').textContent = rel.year ? `Released ${rel.year}` : 'Year Unknown';
+
+      const starSteps = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0];
+
+      const body = document.getElementById('drawerBody');
+      body.innerHTML = `
+        <!-- Top Release Hero -->
+        <div class="flex flex-col sm:flex-row gap-4 items-start">
+          <div class="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl overflow-hidden border border-vault-border shrink-0 bg-vault-bg">
+            ${rel.coverUrl
+              ? `<img src="${rel.coverUrl}" class="w-full h-full object-cover" alt="Cover" />`
+              : `<div class="w-full h-full bg-gradient-to-br ${palette.bg} vinyl-label-pattern p-3 flex flex-col justify-between">
+                  <span class="font-mono text-[10px] text-white/70">${rel.formats.join('/')}</span>
+                  <div class="text-xs font-bold text-vault-text line-clamp-2">${escapeHtml(rel.title)}</div>
+                </div>`
+            }
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-sm font-semibold text-vault-amber">${escapeHtml(rel.artist)}</div>
+            <h2 class="text-xl font-bold text-vault-text leading-tight mt-0.5">${escapeHtml(rel.title)}</h2>
+            <div class="mt-2 font-mono text-[11px] text-vault-muted break-all bg-vault-bg px-2.5 py-1.5 rounded-lg border border-vault-border">
+              📁 ${escapeHtml(rel.path)}
+            </div>
+            <div class="flex flex-wrap items-center gap-3 mt-2.5 font-mono text-xs text-vault-muted">
+              <span>${rel.trackCount} Tracks</span>
+              <span>•</span>
+              <span>${formatBytes(rel.totalSize)}</span>
+              <span>•</span>
+              <span class="text-vault-text">${rel.formats.join(', ')}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- RYM / Discogs Rating & Cataloging Panel -->
+        <div class="p-4 rounded-2xl bg-vault-bg border border-vault-border space-y-4">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-vault-muted">Personal Rating (RYM Scale)</span>
+            <div class="flex items-center gap-2">
+              <span id="drawerRatingReadout" class="font-mono text-sm font-bold text-vault-gold">
+                ${meta.rating > 0 ? `★ ${meta.rating.toFixed(1)} / 5.0` : 'Unrated'}
+              </span>
+              ${meta.rating > 0 ? `<button id="clearRatingBtn" class="text-[11px] text-vault-muted hover:text-vault-text underline">Clear</button>` : ''}
+            </div>
+          </div>
+
+          <!-- 0.5 to 5.0 Interactive Rating Pill Bar -->
+          <div class="grid grid-cols-5 sm:grid-cols-10 gap-1.5" id="ratingButtonsGrid">
+            ${starSteps.map(val => {
+              const selected = meta.rating === val;
+              const filled = meta.rating >= val;
+              return `
+                <button type="button" data-val="${val}" class="rate-step-btn py-1.5 rounded-lg font-mono text-xs font-medium border transition cursor-pointer ${
+                  selected
+                    ? 'bg-vault-gold text-vault-bg border-vault-gold font-bold'
+                    : filled
+                      ? 'bg-vault-gold/20 border-vault-gold/40 text-vault-gold'
+                      : 'bg-vault-surface border-vault-border text-vault-muted hover:text-vault-text'
+                }">
+                  ${val.toFixed(1)}
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- Status & Discogs Pressing / Bootleg Source -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div>
+              <label class="block text-[11px] font-medium text-vault-muted mb-1">Archive Status</label>
+              <select id="drawerStatusSelect" class="w-full px-3 py-2 rounded-xl bg-vault-surface border border-vault-border text-xs text-vault-text focus:outline-none focus:border-vault-amber">
+                ${['Owned', 'Heavy Rotation', 'Needs Tagging', 'Wishlist / Upgrade'].map(st =>
+                  `<option value="${st}" ${meta.status === st ? 'selected' : ''}>${st}</option>`
+                ).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-vault-muted mb-1">Label / Catalog # / Bootleg Source</label>
+              <input type="text" id="drawerCatalogInput" value="${escapeHtml(meta.catalogOrSource || '')}" placeholder="e.g. Warp · WARPLP55 or SBD" class="w-full px-3 py-2 rounded-xl bg-vault-surface border border-vault-border text-xs text-vault-text placeholder-vault-muted/60 focus:outline-none focus:border-vault-amber" />
+            </div>
+          </div>
+
+          <!-- Genre & Mood Descriptors -->
+          <div>
+            <label class="block text-[11px] font-medium text-vault-muted mb-1.5">Genres &amp; Descriptors (RYM Tags)</label>
+            <div id="drawerTagsList" class="flex flex-wrap gap-1.5 mb-2">
+              ${(meta.tags || []).map((t, idx) => `
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-vault-elevated border border-vault-border text-xs text-vault-text">
+                  <span>${escapeHtml(t)}</span>
+                  <button type="button" data-idx="${idx}" class="remove-tag-btn text-vault-muted hover:text-vault-amber ml-0.5">✕</button>
+                </span>
+              `).join('')}
+            </div>
+            <div class="flex gap-2">
+              <input type="text" id="newTagInput" placeholder="Add genre or mood (press Enter)..." class="flex-1 px-3 py-1.5 rounded-xl bg-vault-surface border border-vault-border text-xs text-vault-text placeholder-vault-muted/60 focus:outline-none focus:border-vault-amber" />
+              <button type="button" id="addTagBtn" class="px-3 py-1.5 rounded-xl bg-vault-elevated hover:bg-vault-border text-xs font-medium text-vault-text transition">Add</button>
+            </div>
+          </div>
+
+          <!-- Archival Liner Notes -->
+          <div>
+            <label class="block text-[11px] font-medium text-vault-muted mb-1">Pressing / Listening Notes</label>
+            <textarea id="drawerNotesInput" rows="3" placeholder="Mastering quality, pressing details, live venue acoustics, or reference notes..." class="w-full px-3 py-2 rounded-xl bg-vault-surface border border-vault-border text-xs text-vault-text placeholder-vault-muted/60 focus:outline-none focus:border-vault-amber leading-relaxed">${escapeHtml(meta.notes || '')}</textarea>
+          </div>
+        </div>
+
+        <!-- Tracklist & Instant Local Audition -->
+        <div>
+          <div class="flex items-center justify-between mb-2.5">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-vault-muted">Folder Tracklist (${rel.trackCount})</h3>
+            <span class="font-mono text-[11px] text-vault-muted">${state.isDemo ? 'Scan local folder to audition audio' : 'Click track to preview'}</span>
+          </div>
+          <div class="rounded-2xl border border-vault-border bg-vault-bg divide-y divide-vault-border/60 overflow-hidden">
+            ${rel.tracks.map((track, idx) => {
+              const playable = Boolean(track.fileObj || track.handle);
+              return `
+                <div data-track-idx="${idx}" class="track-row flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs ${playable ? 'hover:bg-vault-elevated/80 cursor-pointer' : 'opacity-85'} transition">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-5 h-5 rounded-md bg-vault-surface border border-vault-border flex items-center justify-center font-mono text-[10px] text-vault-amber shrink-0">
+                      ${playable ? '▶' : idx + 1}
+                    </span>
+                    <span class="truncate text-vault-text font-medium">${escapeHtml(track.name)}</span>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0 font-mono text-[11px] text-vault-muted">
+                    <span class="px-1.5 py-0.5 rounded bg-vault-surface text-[10px]">${track.ext}</span>
+                    <span>${formatBytes(track.size)}</span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+
+      // Bind Rating Buttons
+      body.querySelectorAll('.rate-step-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          meta.rating = parseFloat(btn.dataset.val);
+          saveUserMetadata();
+          openReleaseDrawer(releaseId);
+          renderAll();
+          showToast(`Rated ${meta.rating.toFixed(1)} ★`);
+        });
+      });
+
+      const clearRatingBtn = document.getElementById('clearRatingBtn');
+      if (clearRatingBtn) {
+        clearRatingBtn.addEventListener('click', () => {
+          meta.rating = 0;
+          saveUserMetadata();
+          openReleaseDrawer(releaseId);
+          renderAll();
+        });
+      }
+
+      // Bind Status, Catalog, Notes
+      document.getElementById('drawerStatusSelect').addEventListener('change', (e) => {
+        meta.status = e.target.value;
+        saveUserMetadata();
+        renderAll();
+      });
+
+      document.getElementById('drawerCatalogInput').addEventListener('input', (e) => {
+        meta.catalogOrSource = e.target.value;
+        saveUserMetadata();
+      });
+
+      document.getElementById('drawerNotesInput').addEventListener('input', (e) => {
+        meta.notes = e.target.value;
+        saveUserMetadata();
+      });
+
+      // Bind Tag Add / Remove
+      const addTag = () => {
+        const input = document.getElementById('newTagInput');
+        const val = input.value.trim();
+        if (!val) return;
+        if (!meta.tags) meta.tags = [];
+        if (!meta.tags.includes(val)) {
+          meta.tags.push(val);
+          saveUserMetadata();
+          openReleaseDrawer(releaseId);
+          renderAll();
+        }
+      };
+
+      document.getElementById('addTagBtn').addEventListener('click', addTag);
+      document.getElementById('newTagInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addTag();
+        }
+      });
+
+      body.querySelectorAll('.remove-tag-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.dataset.idx, 10);
+          meta.tags.splice(idx, 1);
+          saveUserMetadata();
+          openReleaseDrawer(releaseId);
+          renderAll();
+        });
+      });
+
+      // Bind Local Track Playback
+      body.querySelectorAll('.track-row').forEach(row => {
+        row.addEventListener('click', async () => {
+          const idx = parseInt(row.dataset.trackIdx, 10);
+          const track = rel.tracks[idx];
+          if (!track.fileObj && !track.handle) {
+            showToast('Demo item — select a real local music folder to play audio files.');
+            return;
+          }
+          await playLocalTrack(rel, track);
+        });
+      });
+
+      // Show Drawer
+      document.getElementById('drawerBackdrop').classList.remove('hidden');
+      document.getElementById('releaseDrawer').classList.remove('translate-x-full');
+    }
+
+    function closeReleaseDrawer() {
+      document.getElementById('drawerBackdrop').classList.add('hidden');
+      document.getElementById('releaseDrawer').classList.add('translate-x-full');
+      state.selectedReleaseId = null;
+    }
+
+    /**
+     * Local HTML5 Audio Audition Player
+     */
+    async function playLocalTrack(release, track) {
+      const audioEl = document.getElementById('htmlAudioElement');
+      const playerBar = document.getElementById('audioPlayerBar');
+
+      try {
+        const file = track.fileObj || await track.handle.getFile();
+        if (state.currentAudioUrl) {
+          URL.revokeObjectURL(state.currentAudioUrl);
+        }
+        state.currentAudioUrl = URL.createObjectURL(file);
+
+        audioEl.src = state.currentAudioUrl;
+        await audioEl.play();
+
+        document.getElementById('playerTrackTitle').textContent = track.name;
+        document.getElementById('playerTrackMeta').textContent = `${release.artist} — ${release.title} (${track.ext})`;
+        playerBar.classList.remove('hidden');
+        updatePlayPauseIcons(true);
+      } catch (err) {
+        console.error('Playback error:', err);
+        showToast('Browser could not decode this audio format.');
+      }
+    }
+
+    function updatePlayPauseIcons(isPlaying) {
+      document.getElementById('playIcon').classList.toggle('hidden', isPlaying);
+      document.getElementById('pauseIcon').classList.toggle('hidden', !isPlaying);
+    }
+
+    // Audio player controls wiring
+    const audioEl = document.getElementById('htmlAudioElement');
+    const seekBar = document.getElementById('playerSeekBar');
+
+    document.getElementById('playerPlayPauseBtn').addEventListener('click', () => {
+      if (audioEl.paused) {
+        audioEl.play();
+        updatePlayPauseIcons(true);
+      } else {
+        audioEl.pause();
+        updatePlayPauseIcons(false);
+      }
+    });
+
+    audioEl.addEventListener('timeupdate', () => {
+      document.getElementById('playerCurrentTime').textContent = formatSeconds(audioEl.currentTime);
+      if (audioEl.duration) {
+        seekBar.value = (audioEl.currentTime / audioEl.duration) * 100;
+      }
+    });
+
+    audioEl.addEventListener('loadedmetadata', () => {
+      document.getElementById('playerDuration').textContent = formatSeconds(audioEl.duration);
+    });
+
+    audioEl.addEventListener('ended', () => {
+      updatePlayPauseIcons(false);
+    });
+
+    seekBar.addEventListener('input', () => {
+      if (audioEl.duration) {
+        audioEl.currentTime = (seekBar.value / 100) * audioEl.duration;
+      }
+    });
+
+    document.getElementById('closePlayerBtn').addEventListener('click', () => {
+      audioEl.pause();
+      document.getElementById('audioPlayerBar').classList.add('hidden');
+    });
+
+    /**
+     * Manifest & Backup Export (CSV & JSON)
+     */
+    function downloadFile(filename, content, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function exportCsvManifest() {
+      const headers = ['Category', 'Artist', 'Title', 'Year', 'Rating', 'Status', 'Formats', 'Tracks', 'Size_Bytes', 'Catalog_or_Source', 'Tags', 'Notes', 'Folder_Path'];
+      const rows = state.releases.map(rel => {
+        const meta = getReleaseUserMeta(rel.id);
+        return [
+          rel.category,
+          rel.artist,
+          rel.title,
+          rel.year,
+          meta.rating || '',
+          meta.status || '',
+          rel.formats.join('; '),
+          rel.trackCount,
+          rel.totalSize,
+          meta.catalogOrSource || '',
+          (meta.tags || []).join('; '),
+          meta.notes || '',
+          rel.path
+        ].map(val => `"${String(val).replace(/"/g, '""')}"`).join(',');
+      });
+
+      const csv = [headers.join(','), ...rows].join('\n');
+      const dateStr = new Date().toISOString().slice(0, 10);
+      downloadFile(`CrateVault_Manifest_${dateStr}.csv`, csv, 'text/csv;charset=utf-8;');
+      showToast('Exported CSV collection manifest');
+    }
+
+    function exportJsonBackup() {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        sourceRoot: state.rootFolderName,
+        totalReleases: state.releases.length,
+        releases: state.releases.map(rel => ({
+          id: rel.id,
+          path: rel.path,
+          category: rel.category,
+          artist: rel.artist,
+          title: rel.title,
+          year: rel.year,
+          formats: rel.formats,
+          trackCount: rel.trackCount,
+          totalSize: rel.totalSize,
+          tracks: rel.tracks.map(t => ({ name: t.name, ext: t.ext, size: t.size })),
+          catalogMetadata: getReleaseUserMeta(rel.id)
+        }))
+      };
+
+      const dateStr = new Date().toISOString().slice(0, 10);
+      downloadFile(`CrateVault_Backup_${dateStr}.json`, JSON.stringify(payload, null, 2), 'application/json');
+      showToast('Exported full JSON archive backup');
+    }
+
+    /**
+     * Master Render Coordinator
+     */
+    function renderAll() {
+      renderSidebar();
+      renderReleases();
+    }
+
+    /**
+     * Mobile Sidebar & UI Event Bindings
+     */
+    function closeMobileSidebar() {
+      document.getElementById('sidebar').classList.add('-translate-x-full');
+      document.getElementById('sidebarBackdrop').classList.add('hidden');
+    }
+
+    document.getElementById('mobileMenuBtn').addEventListener('click', () => {
+      const sb = document.getElementById('sidebar');
+      const bd = document.getElementById('sidebarBackdrop');
+      const isClosed = sb.classList.contains('-translate-x-full');
+      sb.classList.toggle('-translate-x-full', !isClosed);
+      bd.classList.toggle('hidden', !isClosed);
+    });
+
+    document.getElementById('sidebarBackdrop').addEventListener('click', closeMobileSidebar);
+    document.getElementById('scanFolderBtn').addEventListener('click', triggerFolderScan);
+    document.getElementById('loadDemoBtn').addEventListener('click', () => {
+      loadDemoArchive();
+      showToast('Loaded Demo Archive');
+    });
+
+    document.getElementById('resetFiltersBtn').addEventListener('click', () => {
+      resetFilters();
+      renderAll();
+    });
+
+    // Search Input
+    const searchInput = document.getElementById('searchInput');
+    const clearSearchBtn = document.getElementById('clearSearchBtn');
+    searchInput.addEventListener('input', (e) => {
+      state.searchQuery = e.target.value;
+      clearSearchBtn.classList.toggle('hidden', !state.searchQuery);
+      renderReleases();
+    });
+    clearSearchBtn.addEventListener('click', () => {
+      searchInput.value = '';
+      state.searchQuery = '';
+      clearSearchBtn.classList.add('hidden');
+      renderReleases();
+    });
+
+    // Sort Select
+    document.getElementById('sortSelect').addEventListener('change', (e) => {
+      state.sortBy = e.target.value;
+      renderReleases();
+    });
+
+    // View Switcher
+    const gridBtn = document.getElementById('gridViewBtn');
+    const listBtn = document.getElementById('listViewBtn');
+    gridBtn.addEventListener('click', () => {
+      state.viewMode = 'grid';
+      gridBtn.className = 'p-1.5 rounded-lg bg-vault-elevated text-vault-amber transition';
+      listBtn.className = 'p-1.5 rounded-lg text-vault-muted hover:text-vault-text transition';
+      renderReleases();
+    });
+    listBtn.addEventListener('click', () => {
+      state.viewMode = 'list';
+      listBtn.className = 'p-1.5 rounded-lg bg-vault-elevated text-vault-amber transition';
+      gridBtn.className = 'p-1.5 rounded-lg text-vault-muted hover:text-vault-text transition';
+      renderReleases();
+    });
+
+    // Rating Sidebar Filters
+    document.querySelectorAll('.rating-filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeRating = btn.dataset.rating;
+        renderAll();
+        closeMobileSidebar();
+      });
+    });
+
+    // Drawer Close Handlers
+    document.getElementById('closeDrawerBtn').addEventListener('click', closeReleaseDrawer);
+    document.getElementById('drawerBackdrop').addEventListener('click', closeReleaseDrawer);
+
+    // Export Dropdown Toggle
+    const exportMenu = document.getElementById('exportMenu');
+    document.getElementById('exportBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      exportMenu.classList.toggle('hidden');
+    });
+    document.addEventListener('click', () => exportMenu.classList.add('hidden'));
+    document.getElementById('exportCsvBtn').addEventListener('click', exportCsvManifest);
+    document.getElementById('exportJsonBtn').addEventListener('click', exportJsonBackup);
+
+    // Keyboard Escape to close drawer
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.selectedReleaseId) {
+        closeReleaseDrawer();
+      }
+    });
+
+    // Initialize App on Load
+    window.addEventListener('DOMContentLoaded', () => {
+      loadDemoArchive();
+    });
+  </script>
+</body>
+</html>
