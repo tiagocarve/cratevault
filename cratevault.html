@@ -14,7 +14,6 @@
       --muted: #98a2b3;
       --accent: #f97316;
       --accent-soft: rgba(249, 115, 22, 0.14);
-      --ok: #22c55e;
     }
 
     * { box-sizing: border-box; }
@@ -257,7 +256,7 @@
 
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
       gap: 14px;
     }
 
@@ -278,12 +277,13 @@
     }
 
     .cover {
-      height: 130px;
+      width: 100%;
+      aspect-ratio: 1 / 1;
       background: linear-gradient(135deg, #1f2430, #12151c);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 10px;
+      padding: 12px;
       background-size: cover;
       background-position: center;
       position: relative;
@@ -291,10 +291,14 @@
 
     .cover.has-art::before {
       content: "";
-      position: inset 0;
       position: absolute;
       inset: 0;
-      background: linear-gradient(to top, rgba(15, 17, 21, 0.88), rgba(15, 17, 21, 0.25));
+      background: linear-gradient(
+        to bottom,
+        rgba(15, 17, 21, 0.55) 0%,
+        rgba(15, 17, 21, 0.15) 45%,
+        rgba(15, 17, 21, 0.9) 100%
+      );
     }
 
     .cover > * {
@@ -306,7 +310,7 @@
       display: flex;
       justify-content: space-between;
       font-size: 11px;
-      color: #cbd5e1;
+      color: #e2e8f0;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
 
@@ -452,6 +456,30 @@
       font-size: 18px;
     }
 
+    .drawer-hero {
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+    }
+
+    .drawer-cover {
+      width: 112px;
+      height: 112px;
+      aspect-ratio: 1 / 1;
+      flex-shrink: 0;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: linear-gradient(135deg, #1f2430, #12151c);
+      background-size: cover;
+      background-position: center;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+      padding: 6px;
+    }
+
     .path-box {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 11px;
@@ -460,6 +488,7 @@
       padding: 8px 10px;
       border-radius: 8px;
       word-break: break-all;
+      flex: 1;
     }
 
     .field {
@@ -612,7 +641,10 @@
         <button id="closeDrawerBtn">Close</button>
       </div>
 
-      <div class="path-box" id="drawerPath"></div>
+      <div class="drawer-hero">
+        <div class="drawer-cover" id="drawerCover">No Cover Art</div>
+        <div class="path-box" id="drawerPath"></div>
+      </div>
 
       <div class="field">
         <label for="ratingSelect">Rating</label>
@@ -706,7 +738,6 @@
     }
 
     function parseBootlegOrRelease(folderName, relParts) {
-      // Matches "Artist - YYYY-MM-DD - Venue - Source"
       const bootlegMatch = folderName.match(/^(.+?)\s*-\s*(\d{4}-\d{2}-\d{2})\s*-\s*(.+?)(?:\s*-\s*(.+))?$/);
       if (bootlegMatch) {
         return {
@@ -716,7 +747,6 @@
         };
       }
 
-      // Matches "Artist - Album (Year)" or "Artist - Album"
       const dashMatch = folderName.match(/^(.+?)\s*-\s*(.+)$/);
       if (dashMatch) {
         const yearMatch = dashMatch[2].match(/\((\d{4})\)/);
@@ -736,7 +766,6 @@
     }
 
     function buildReleasesFromEntries(entries, rootName) {
-      // entries: Array<{ pathParts: string[], file: File }>
       const folderMap = new Map();
 
       for (const { pathParts, file } of entries) {
@@ -749,7 +778,6 @@
 
         if (!isAudio && !isCover) continue;
 
-        // Group by immediate parent folder (or root if files sit directly in root)
         const dirParts = pathParts.length > 1 ? pathParts.slice(0, -1) : [rootName || "Root"];
         const groupKey = dirParts.join("/");
 
@@ -1137,6 +1165,16 @@
       document.getElementById("drawerTitle").textContent = rel.title;
       document.getElementById("drawerSub").textContent = `${rel.artist} · ${rel.category}`;
       document.getElementById("drawerPath").textContent = rel.path;
+
+      const drawerCover = document.getElementById("drawerCover");
+      if (rel.coverUrl) {
+        drawerCover.style.backgroundImage = `url('${rel.coverUrl}')`;
+        drawerCover.textContent = "";
+      } else {
+        drawerCover.style.backgroundImage = "";
+        drawerCover.textContent = "No Cover Art";
+      }
+
       document.getElementById("ratingSelect").value = meta.rating || "";
       document.getElementById("tagsInput").value = (meta.tags || []).join(", ");
       document.getElementById("notesInput").value = meta.notes || "";
@@ -1243,7 +1281,6 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
-    // Wire events
     document.getElementById("pickFolderBtn").addEventListener("click", handlePickFolder);
     document.getElementById("fallbackFolderInput").addEventListener("change", handleFallbackInput);
     document.getElementById("searchInput").addEventListener("input", (e) => {
@@ -1283,7 +1320,6 @@
       renderContent();
     });
 
-    // Initial empty render (no demo items)
     renderAll();
   </script>
 </body>
