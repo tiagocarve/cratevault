@@ -152,6 +152,10 @@
     .vault-status {
       color: var(--muted);
       margin-left: auto;
+      max-width: 460px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .layout {
@@ -689,7 +693,7 @@
     <input type="text" id="ghRepo" placeholder="Private vault repo name" />
     <input type="text" id="ghPath" value="music/cratevault-catalog.json" placeholder="music/cratevault-catalog.json" />
     <input type="text" id="ghBranch" value="main" placeholder="main" style="min-width:90px;width:90px;" />
-    <input type="password" id="ghToken" placeholder="GitHub Token (ghp_... or github_pat_...)" style="min-width:240px;" />
+    <input type="password" id="ghToken" placeholder="Classic Token (ghp_...)" style="min-width:220px;" />
     <button class="primary" id="saveVaultConfigBtn">Save Vault Settings</button>
     <span class="vault-status" id="vaultStatus">Not configured</span>
   </div>
@@ -924,6 +928,7 @@
     function setVaultStatus(msg, isError = false) {
       const el = document.getElementById("vaultStatus");
       el.textContent = msg;
+      el.title = msg;
       el.style.color = isError ? "#fca5a5" : "#bbf7d0";
     }
 
@@ -957,18 +962,16 @@
       return new TextDecoder().decode(bytes);
     }
 
+    // Matches your original exported JSON structure cleanly
     function buildCatalogPayload() {
       return {
         exportedAt: new Date().toISOString(),
         rootName: state.rootName || "",
         galleries: state.saved.galleries,
-        customCategories: state.saved.customCategories,
-        categoryOverrides: state.saved.categoryOverrides,
         releases: state.releases.map((r) => ({
           id: r.id,
           title: r.title,
           artist: r.artist,
-          label: extractLabel(r),
           year: r.year || "",
           category: getReleaseCategory(r),
           path: r.path,
@@ -1005,6 +1008,9 @@
             notes: item.metadata.notes || ""
           };
         }
+        if (item.category && !DEFAULT_CATEGORIES.includes(item.category) && !state.saved.customCategories.includes(item.category)) {
+          state.saved.customCategories.push(item.category);
+        }
         if (item.category && !state.saved.categoryOverrides[item.id]) {
           state.saved.categoryOverrides[item.id] = item.category;
         }
@@ -1035,6 +1041,15 @@
       renderAll();
     }
 
+    function authHeaders(token, extra = {}) {
+      const prefix = token.startsWith("github_pat_") ? "Bearer" : "token";
+      return {
+        Accept: "application/vnd.github+json",
+        Authorization: `${prefix} ${token}`,
+        ...extra
+      };
+    }
+
     async function loadFromGitHubVault() {
       const { owner, repo, path, branch, token } = state.vaultCfg;
       if (!owner || !repo || !path || !token) {
@@ -1050,15 +1065,10 @@
       const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}?ref=${encodeURIComponent(branch || "main")}`;
 
       try {
-        const res = await fetch(url, {
-          headers: {
-            Accept: "application/vnd.github+json",
-            Authorization: `Bearer ${token}`
-          }
-        });
+        const res = await fetch(url, { headers: authHeaders(token) });
         if (!res.ok) {
-          const errText = await res.text();
-          throw new Error(`HTTP ${res.status}: ${errText}`);
+          const errJson = await res.json().catch(() => ({}));
+          throw new Error(`HTTP ${res.status}: ${errJson.message || res.statusText}`);
         }
         const fileObj = await res.json();
 
@@ -1067,15 +1077,10 @@
           jsonText = decodeUtf8Base64(fileObj.content);
         } else if (fileObj.sha) {
           const blobUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs/${encodeURIComponent(fileObj.sha)}`;
-          const blobRes = await fetch(blobUrl, {
-            headers: {
-              Accept: "application/vnd.github+json",
-              Authorization: `Bearer ${token}`
-            }
-          });
+          const blobRes = await fetch(blobUrl, { headers: authHeaders(token) });
           if (!blobRes.ok) {
-            const errText = await blobRes.text();
-            throw new Error(`Blob fetch failed: HTTP ${blobRes.status} (${errText})`);
+            const errJson = await blobRes.json().catch(() => ({}));
+            throw new Error(`Blob HTTP ${blobRes.status}: ${errJson.message || blobRes.statusText}`);
           }
           const blobObj = await blobRes.json();
           jsonText = decodeUtf8Base64(blobObj.content || "");
@@ -1106,16 +1111,14 @@
       try {
         let sha = undefined;
         const getRes = await fetch(`${baseUrl}?ref=${encodeURIComponent(branch || "main")}`, {
-          headers: {
-            Accept: "application/vnd.github+json",
-            Authorization: `Bearer ${token}`
-          }
+          headers: authHeaders(token)
         });
         if (getRes.ok) {
           const existing = await getRes.json();
           sha = existing.sha;
         } else if (getRes.status !== 404) {
-          throw new Error(`HTTP ${getRes.status} checking existing file`);
+          const errJson = await getRes.json().catch(() => ({}));
+          throw new Error(`Lookup HTTP ${getRes.status}: ${errJson.message || getRes.statusText}`);
         }
 
         const payload = buildCatalogPayload();
@@ -1123,11 +1126,7 @@
 
         const putRes = await fetch(baseUrl, {
           method: "PUT",
-          headers: {
-            Accept: "application/vnd.github+json",
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json"
-          },
+          headers: authHeaders(token, { "Content-Type": "application/json" }),
           body: JSON.stringify({
             message: `Update CrateVault catalog (${payload.releases.length} releases)`,
             content: contentB64,
@@ -1137,8 +1136,8 @@
         });
 
         if (!putRes.ok) {
-          const errText = await putRes.text();
-          throw new Error(`HTTP ${putRes.status}: ${errText}`);
+          const errJson = await putRes.json().catch(() => ({}));
+          throw new Error(`Save HTTP ${putRes.status}: ${errJson.message || putRes.statusText}`);
         }
 
         setVaultStatus(`Saved to ${owner}/${repo}/${path} at ${new Date().toLocaleTimeString()}`);
@@ -1365,6 +1364,14 @@
       }
       const noteMatch = String(meta.notes || "").match(/(?:^|\n)\s*label\s*[:=]\s*(.+)$/im);
       if (noteMatch && noteMatch[1].trim()) return noteMatch[1].trim();
+
+      const parenMatch = String(rel.title || "").match(/\(([^()]+)\)\s*$/);
+      if (parenMatch && parenMatch[1].trim()) {
+        const candidate = parenMatch[1].trim();
+        if (!/^(flac|wav|mp3|aiff|m4a|ogg|vinyl|lp|cd|bootleg|live|sbd|aud)$/i.test(candidate)) {
+          return candidate;
+        }
+      }
       return "No Label";
     }
 
