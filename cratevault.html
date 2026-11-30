@@ -14,6 +14,7 @@
       --muted: #98a2b3;
       --accent: #f97316;
       --accent-soft: rgba(249, 115, 22, 0.14);
+      --ok: #22c55e;
     }
 
     * { box-sizing: border-box; }
@@ -118,6 +119,41 @@
       background: #fb923c;
     }
 
+    button.vault-btn {
+      border-color: rgba(34, 197, 94, 0.45);
+      color: #bbf7d0;
+    }
+
+    button.vault-btn:hover {
+      background: rgba(34, 197, 94, 0.14);
+    }
+
+    .vault-bar {
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      background: #12151c;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+    }
+
+    .vault-bar.open {
+      display: flex;
+    }
+
+    .vault-bar input {
+      padding: 6px 10px;
+      font-size: 12px;
+      min-width: 150px;
+    }
+
+    .vault-status {
+      color: var(--muted);
+      margin-left: auto;
+    }
+
     .layout {
       display: grid;
       grid-template-columns: 295px 1fr;
@@ -175,12 +211,6 @@
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--muted);
-    }
-
-    .head-actions {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
     }
 
     .mini-select {
@@ -635,7 +665,7 @@
       <div class="brand-badge">CV</div>
       <div>
         <h1>CrateVault</h1>
-        <p>Local Folder Scanner &amp; Catalog</p>
+        <p>Local Folder Scanner &amp; GitHub Vault Catalog</p>
       </div>
       <span class="folder-pill" id="folderPill">No folder loaded</span>
     </div>
@@ -643,6 +673,9 @@
     <div class="actions">
       <button class="primary" id="pickFolderBtn">Select Music Folder</button>
       <input type="file" id="fallbackFolderInput" webkitdirectory directory multiple hidden />
+      <button class="vault-btn" id="vaultLoadBtn">Load from Vault</button>
+      <button class="vault-btn" id="vaultSaveBtn">Save to Vault</button>
+      <button id="vaultConfigToggleBtn">Vault Settings</button>
       <button id="importJsonBtn">Import JSON</button>
       <input type="file" id="importJsonInput" accept="application/json,.json" hidden />
       <button id="exportJsonBtn">Export JSON</button>
@@ -650,6 +683,16 @@
       <button id="clearMetaBtn" title="Clear saved ratings/tags/notes/galleries/categories">Reset Saved</button>
     </div>
   </header>
+
+  <div class="vault-bar open" id="vaultBar">
+    <input type="text" id="ghOwner" placeholder="GitHub username" />
+    <input type="text" id="ghRepo" placeholder="Private vault repo name" />
+    <input type="text" id="ghPath" value="music/cratevault-catalog.json" placeholder="music/cratevault-catalog.json" />
+    <input type="text" id="ghBranch" value="main" placeholder="main" style="min-width:90px;width:90px;" />
+    <input type="password" id="ghToken" placeholder="GitHub Token (ghp_... or github_pat_...)" style="min-width:240px;" />
+    <button class="primary" id="saveVaultConfigBtn">Save Vault Settings</button>
+    <span class="vault-status" id="vaultStatus">Not configured</span>
+  </div>
 
   <div class="layout">
     <aside>
@@ -803,6 +846,7 @@
 
   <script>
     const STORAGE_KEY = "cratevault_user_meta_v3";
+    const VAULT_CFG_KEY = "cratevault_github_vault_cfg_v1";
     const DEFAULT_CATEGORIES = [
       "Albums & Tracks",
       "Bootlegs & Live",
@@ -817,7 +861,7 @@
         metaById: {},
         galleries: {},
         customCategories: [],
-        categoryOverrides: {} // { [releaseId]: categoryName }
+        categoryOverrides: {}
       };
     }
 
@@ -836,6 +880,21 @@
       }
     }
 
+    function loadVaultConfig() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(VAULT_CFG_KEY) || "null");
+        return {
+          owner: parsed?.owner || "",
+          repo: parsed?.repo || "",
+          path: parsed?.path || "music/cratevault-catalog.json",
+          branch: parsed?.branch || "main",
+          token: parsed?.token || ""
+        };
+      } catch {
+        return { owner: "", repo: "", path: "music/cratevault-catalog.json", branch: "main", token: "" };
+      }
+    }
+
     const state = {
       rootName: "",
       releases: [],
@@ -850,11 +909,223 @@
       view: "grid",
       activeReleaseId: null,
       saved: loadSavedState(),
+      vaultCfg: loadVaultConfig(),
       currentAudioUrl: null
     };
 
     function persistSavedState() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state.saved));
+    }
+
+    function persistVaultConfig() {
+      localStorage.setItem(VAULT_CFG_KEY, JSON.stringify(state.vaultCfg));
+    }
+
+    function setVaultStatus(msg, isError = false) {
+      const el = document.getElementById("vaultStatus");
+      el.textContent = msg;
+      el.style.color = isError ? "#fca5a5" : "#bbf7d0";
+    }
+
+    function syncVaultInputsFromState() {
+      document.getElementById("ghOwner").value = state.vaultCfg.owner;
+      document.getElementById("ghRepo").value = state.vaultCfg.repo;
+      document.getElementById("ghPath").value = state.vaultCfg.path;
+      document.getElementById("ghBranch").value = state.vaultCfg.branch;
+      document.getElementById("ghToken").value = state.vaultCfg.token;
+      if (state.vaultCfg.owner && state.vaultCfg.repo) {
+        setVaultStatus(`Configured: ${state.vaultCfg.owner}/${state.vaultCfg.repo}/${state.vaultCfg.path}`);
+      }
+    }
+
+    function encodeUtf8Base64(str) {
+      const bytes = new TextEncoder().encode(str);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return btoa(binary);
+    }
+
+    function decodeUtf8Base64(b64) {
+      const clean = b64.replace(/\s+/g, "");
+      const binary = atob(clean);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new TextDecoder().decode(bytes);
+    }
+
+    function buildCatalogPayload() {
+      return {
+        exportedAt: new Date().toISOString(),
+        rootName: state.rootName || "",
+        galleries: state.saved.galleries,
+        customCategories: state.saved.customCategories,
+        categoryOverrides: state.saved.categoryOverrides,
+        releases: state.releases.map((r) => ({
+          id: r.id,
+          title: r.title,
+          artist: r.artist,
+          label: extractLabel(r),
+          year: r.year || "",
+          category: getReleaseCategory(r),
+          path: r.path,
+          formats: Array.from(r.formats),
+          primaryFormat: r.primaryFormat,
+          tracksCount: r.tracks.length,
+          sizeBytes: r.totalBytes,
+          metadata: getMeta(r.id)
+        }))
+      };
+    }
+
+    function applyCatalogData(data, fallbackName = "Vault Catalog") {
+      if (data.galleries && typeof data.galleries === "object") {
+        state.saved.galleries = { ...state.saved.galleries, ...data.galleries };
+      }
+      if (Array.isArray(data.customCategories)) {
+        state.saved.customCategories = Array.from(new Set([
+          ...(state.saved.customCategories || []),
+          ...data.customCategories.filter(Boolean)
+        ]));
+      }
+      if (data.categoryOverrides && typeof data.categoryOverrides === "object") {
+        state.saved.categoryOverrides = { ...state.saved.categoryOverrides, ...data.categoryOverrides };
+      }
+
+      const importedReleases = Array.isArray(data.releases) ? data.releases : [];
+      for (const item of importedReleases) {
+        if (!item || !item.id) continue;
+        if (item.metadata && typeof item.metadata === "object") {
+          state.saved.metaById[item.id] = {
+            rating: item.metadata.rating || "",
+            tags: Array.isArray(item.metadata.tags) ? item.metadata.tags : [],
+            notes: item.metadata.notes || ""
+          };
+        }
+        if (item.category && !state.saved.categoryOverrides[item.id]) {
+          state.saved.categoryOverrides[item.id] = item.category;
+        }
+      }
+
+      if (!state.releases.length && importedReleases.length) {
+        state.rootName = data.rootName || fallbackName;
+        state.releases = importedReleases.map((item) => ({
+          id: item.id,
+          path: item.path || item.id,
+          dirParts: (item.path || item.id).split("/"),
+          folderName: item.title || item.id,
+          detectedCategory: item.category || "Uncategorized",
+          artist: item.artist || "Unknown",
+          title: item.title || item.id,
+          year: item.year || "",
+          tracks: [],
+          coverFile: null,
+          coverUrl: "",
+          totalBytes: item.sizeBytes || 0,
+          formats: new Set(Array.isArray(item.formats) ? item.formats : []),
+          primaryFormat: item.primaryFormat || (Array.isArray(item.formats) && item.formats[0]) || "AUDIO",
+          importedOnly: true
+        }));
+      }
+
+      persistSavedState();
+      renderAll();
+    }
+
+    async function loadFromGitHubVault() {
+      const { owner, repo, path, branch, token } = state.vaultCfg;
+      if (!owner || !repo || !path || !token) {
+        document.getElementById("vaultBar").classList.add("open");
+        setVaultStatus("Enter GitHub owner, repo, path, and token first.", true);
+        return;
+      }
+
+      document.getElementById("vaultBar").classList.add("open");
+      setVaultStatus("Loading from GitHub Vault...");
+
+      const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+      const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}?ref=${encodeURIComponent(branch || "main")}`;
+
+      try {
+        const res = await fetch(url, {
+          headers: {
+            Accept: "application/vnd.github+json",
+            Authorization: `Bearer ${token}`
+          }
+        });
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(`HTTP ${res.status}: ${errText}`);
+        }
+        const fileObj = await res.json();
+        const jsonText = decodeUtf8Base64(fileObj.content || "");
+        const data = JSON.parse(jsonText);
+        applyCatalogData(data, `${repo}/${path}`);
+        setVaultStatus(`Loaded from ${owner}/${repo}/${path} (${new Date().toLocaleTimeString()})`);
+      } catch (err) {
+        setVaultStatus(`Vault load failed: ${err.message}`, true);
+      }
+    }
+
+    async function saveToGitHubVault() {
+      const { owner, repo, path, branch, token } = state.vaultCfg;
+      if (!owner || !repo || !path || !token) {
+        document.getElementById("vaultBar").classList.add("open");
+        setVaultStatus("Enter GitHub owner, repo, path, and token first.", true);
+        return;
+      }
+
+      document.getElementById("vaultBar").classList.add("open");
+      setVaultStatus("Saving to GitHub Vault...");
+
+      const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+      const baseUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}`;
+
+      try {
+        let sha = undefined;
+        const getRes = await fetch(`${baseUrl}?ref=${encodeURIComponent(branch || "main")}`, {
+          headers: {
+            Accept: "application/vnd.github+json",
+            Authorization: `Bearer ${token}`
+          }
+        });
+        if (getRes.ok) {
+          const existing = await getRes.json();
+          sha = existing.sha;
+        } else if (getRes.status !== 404) {
+          throw new Error(`HTTP ${getRes.status} checking existing file`);
+        }
+
+        const payload = buildCatalogPayload();
+        const contentB64 = encodeUtf8Base64(JSON.stringify(payload, null, 2));
+
+        const putRes = await fetch(baseUrl, {
+          method: "PUT",
+          headers: {
+            Accept: "application/vnd.github+json",
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            message: `Update CrateVault catalog (${payload.releases.length} releases)`,
+            content: contentB64,
+            branch: branch || "main",
+            ...(sha ? { sha } : {})
+          })
+        });
+
+        if (!putRes.ok) {
+          const errText = await putRes.text();
+          throw new Error(`HTTP ${putRes.status}: ${errText}`);
+        }
+
+        setVaultStatus(`Saved to ${owner}/${repo}/${path} at ${new Date().toLocaleTimeString()}`);
+      } catch (err) {
+        setVaultStatus(`Vault save failed: ${err.message}`, true);
+      }
     }
 
     function getAllCategories() {
@@ -1502,7 +1773,7 @@
         container.innerHTML = `
           <div class="empty">
             <h2>No folder loaded yet</h2>
-            <p>Click <strong>Select Music Folder</strong> to scan your local collection, or <strong>Import JSON</strong> to load a saved catalog/gallery snapshot.</p>
+            <p>Click <strong>Select Music Folder</strong> to scan your local collection, or <strong>Load from Vault</strong> / <strong>Import JSON</strong> to open your saved catalog.</p>
           </div>
         `;
         return;
@@ -1674,7 +1945,7 @@
       if (rel.coverUrl) {
         drawerCover.innerHTML = `<img src="${escapeHtml(rel.coverUrl)}" alt="" />`;
       } else {
-        drawerCover.innerHTML = rel.importedOnly ? "JSON Snapshot (Pick folder for cover)" : "No Cover Art";
+        drawerCover.innerHTML = rel.importedOnly ? "Vault / JSON Snapshot (Pick folder for cover)" : "No Cover Art";
       }
 
       populateDrawerCategories(currentCat);
@@ -1773,27 +2044,7 @@
     }
 
     function exportJson() {
-      const payload = {
-        exportedAt: new Date().toISOString(),
-        rootName: state.rootName || "",
-        galleries: state.saved.galleries,
-        customCategories: state.saved.customCategories,
-        categoryOverrides: state.saved.categoryOverrides,
-        releases: state.releases.map((r) => ({
-          id: r.id,
-          title: r.title,
-          artist: r.artist,
-          label: extractLabel(r),
-          year: r.year || "",
-          category: getReleaseCategory(r),
-          path: r.path,
-          formats: Array.from(r.formats),
-          primaryFormat: r.primaryFormat,
-          tracksCount: r.tracks.length,
-          sizeBytes: r.totalBytes,
-          metadata: getMeta(r.id)
-        }))
-      };
+      const payload = buildCatalogPayload();
       downloadFile("cratevault-catalog.json", JSON.stringify(payload, null, 2), "application/json");
     }
 
@@ -1805,57 +2056,7 @@
       reader.onload = () => {
         try {
           const data = JSON.parse(String(reader.result || "{}"));
-          if (data.galleries && typeof data.galleries === "object") {
-            state.saved.galleries = { ...state.saved.galleries, ...data.galleries };
-          }
-          if (Array.isArray(data.customCategories)) {
-            state.saved.customCategories = Array.from(new Set([
-              ...(state.saved.customCategories || []),
-              ...data.customCategories.filter(Boolean)
-            ]));
-          }
-          if (data.categoryOverrides && typeof data.categoryOverrides === "object") {
-            state.saved.categoryOverrides = { ...state.saved.categoryOverrides, ...data.categoryOverrides };
-          }
-
-          const importedReleases = Array.isArray(data.releases) ? data.releases : [];
-          for (const item of importedReleases) {
-            if (!item || !item.id) continue;
-            if (item.metadata && typeof item.metadata === "object") {
-              state.saved.metaById[item.id] = {
-                rating: item.metadata.rating || "",
-                tags: Array.isArray(item.metadata.tags) ? item.metadata.tags : [],
-                notes: item.metadata.notes || ""
-              };
-            }
-            if (item.category && !state.saved.categoryOverrides[item.id]) {
-              state.saved.categoryOverrides[item.id] = item.category;
-            }
-          }
-
-          if (!state.releases.length && importedReleases.length) {
-            state.rootName = data.rootName || file.name.replace(/\.json$/i, "");
-            state.releases = importedReleases.map((item) => ({
-              id: item.id,
-              path: item.path || item.id,
-              dirParts: (item.path || item.id).split("/"),
-              folderName: item.title || item.id,
-              detectedCategory: item.category || "Uncategorized",
-              artist: item.artist || "Unknown",
-              title: item.title || item.id,
-              year: item.year || "",
-              tracks: [],
-              coverFile: null,
-              coverUrl: "",
-              totalBytes: item.sizeBytes || 0,
-              formats: new Set(Array.isArray(item.formats) ? item.formats : []),
-              primaryFormat: item.primaryFormat || (Array.isArray(item.formats) && item.formats[0]) || "AUDIO",
-              importedOnly: true
-            }));
-          }
-
-          persistSavedState();
-          renderAll();
+          applyCatalogData(data, file.name.replace(/\.json$/i, ""));
         } catch {
           alert("Could not parse JSON file.");
         }
@@ -1898,6 +2099,23 @@
 
     document.getElementById("pickFolderBtn").addEventListener("click", handlePickFolder);
     document.getElementById("fallbackFolderInput").addEventListener("change", handleFallbackInput);
+    document.getElementById("vaultLoadBtn").addEventListener("click", loadFromGitHubVault);
+    document.getElementById("vaultSaveBtn").addEventListener("click", saveToGitHubVault);
+    document.getElementById("vaultConfigToggleBtn").addEventListener("click", () => {
+      document.getElementById("vaultBar").classList.toggle("open");
+    });
+    document.getElementById("saveVaultConfigBtn").addEventListener("click", () => {
+      state.vaultCfg = {
+        owner: document.getElementById("ghOwner").value.trim(),
+        repo: document.getElementById("ghRepo").value.trim(),
+        path: document.getElementById("ghPath").value.trim() || "music/cratevault-catalog.json",
+        branch: document.getElementById("ghBranch").value.trim() || "main",
+        token: document.getElementById("ghToken").value.trim()
+      };
+      persistVaultConfig();
+      setVaultStatus(`Saved config for ${state.vaultCfg.owner}/${state.vaultCfg.repo}/${state.vaultCfg.path}`);
+    });
+
     document.getElementById("importJsonBtn").addEventListener("click", () => {
       document.getElementById("importJsonInput").click();
     });
@@ -1955,6 +2173,7 @@
       renderAll();
     });
 
+    syncVaultInputsFromState();
     renderAll();
   </script>
 </body>
