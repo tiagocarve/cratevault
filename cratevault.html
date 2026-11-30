@@ -1061,7 +1061,26 @@
           throw new Error(`HTTP ${res.status}: ${errText}`);
         }
         const fileObj = await res.json();
-        const jsonText = decodeUtf8Base64(fileObj.content || "");
+
+        let jsonText = "";
+        if (fileObj.content) {
+          jsonText = decodeUtf8Base64(fileObj.content);
+        } else if (fileObj.sha) {
+          const blobUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs/${encodeURIComponent(fileObj.sha)}`;
+          const blobRes = await fetch(blobUrl, {
+            headers: {
+              Accept: "application/vnd.github+json",
+              Authorization: `Bearer ${token}`
+            }
+          });
+          if (!blobRes.ok) {
+            const errText = await blobRes.text();
+            throw new Error(`Blob fetch failed: HTTP ${blobRes.status} (${errText})`);
+          }
+          const blobObj = await blobRes.json();
+          jsonText = decodeUtf8Base64(blobObj.content || "");
+        }
+
         const data = JSON.parse(jsonText);
         applyCatalogData(data, `${repo}/${path}`);
         setVaultStatus(`Loaded from ${owner}/${repo}/${path} (${new Date().toLocaleTimeString()})`);
